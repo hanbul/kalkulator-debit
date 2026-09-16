@@ -138,3 +138,10 @@ output:
   eta: eta
   xi: xi
   freeFlowLimit: freeFlowLimit
+
+display:
+  main: { value: litersPerSecond, decimals: 2, unit: "l/s" }
+  lines:
+    - "Koefisien aliran (Cd) = {Cd:2}"
+    - "{flowType}"
+    - "Q = {Q:4} m³/s, λ = {lambda:3}, η = {eta:3}, ξ = {xi:3}, batas bebas = {freeFlowLimit:3} m"

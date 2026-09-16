@@ -1,0 +1,173 @@
+# Metode: debit ambang lebar (broad-crested weir) tipe persegi.
+# Sumber: SNI 8137:2015 dan ISO 3846:2008, via dokumen kerja
+# "Debit_Ambang_Lebar_SNI_ISO_revisi.docx" (Tabel 1 = digitalisasi nomogram C).
+# h1 dan h2 diukur TERHADAP PUNCAK AMBANG, bukan dasar saluran.
+# Persamaan S adalah regresi nomogram batas modular (bukan persamaan baku standar).
+id: ambang-lebar
+name: Debit Ambang Lebar
+description: >
+  Menghitung debit ambang lebar persegi (SNI 8137:2015 / ISO 3846:2008).
+  h1 dan h2 diukur terhadap puncak ambang. Aliran modular dihitung dengan
+  Q = 1,705·b·C·h1^1,5; koefisien C diinterpolasi dari tabel h1/p × h1/L
+  (digitalisasi nomogram). Pada aliran tenggelam (h2/h1 di atas batas
+  modular S) debit dikalikan faktor reduksi f, hanya untuk 2,8 ≤ L/p ≤ 3,2.
+reference: ""
+
+messages:
+  nan: "Semua input harus berupa angka yang valid."
+
+variables:
+  dynamic:
+    - { id: h1, label: "Tinggi air di hulu (dari puncak ambang)",  unit: cm, divide: 100 }
+    - { id: h2, label: "Tinggi air di hilir (dari puncak ambang)", unit: cm, divide: 100, default: 0 }
+  static:
+    - { id: b, label: "Lebar ambang",                    unit: cm, divide: 100 }
+    - { id: p, label: "Tinggi ambang dari dasar saluran", unit: cm, divide: 100 }
+    - { id: L, label: "Panjang ambang searah aliran",     unit: cm, divide: 100 }
+
+compute:
+  # --- batas keras: input harus masuk akal secara fisik
+  - check: "h1 > 0"
+    invalid: [h1]
+    message: "Tinggi air di hulu (h1) harus lebih besar dari 0 cm."
+  - check: "h2 >= 0"
+    invalid: [h2]
+    message: "Tinggi air di hilir (h2) tidak boleh negatif."
+  - check: "h2 < h1"
+    invalid: [h2, h1]
+    message: "Tinggi air di hilir harus lebih kecil dari tinggi air di hulu."
+  - check: "b > 0"
+    invalid: [b]
+    message: "Lebar ambang harus lebih besar dari 0 cm."
+  - check: "p > 0"
+    invalid: [p]
+    message: "Tinggi ambang harus lebih besar dari 0 cm."
+  - check: "L > 0"
+    invalid: [L]
+    message: "Panjang ambang harus lebih besar dari 0 cm."
+
+  # --- batas lunak: persyaratan SNI/ISO; di luar rentang akurasi menurun
+  - check: "h1 >= 0.06"
+    level: warning
+    message: "h1 < 0,06 m — di bawah batas SNI (pengaruh tegangan permukaan), akurasi menurun."
+  - check: "b >= 0.30"
+    level: warning
+    message: "b < 0,30 m — di bawah batas SNI, akurasi menurun."
+  - check: "p >= 0.15"
+    level: warning
+    message: "p < 0,15 m — di bawah batas SNI, akurasi menurun."
+  - check: "L / p > 0.1 and L / p < 4"
+    level: warning
+    message: "L/p di luar rentang kalibrasi 0,1 < L/p < 4,0 — akurasi menurun."
+  - check: "h1 / L > 0.1 and h1 / L < 1.6"
+    level: warning
+    message: "h1/L di luar rentang kalibrasi 0,1 < h1/L < 1,6 — akurasi menurun."
+  - check: "h1 / p < 1.6"
+    level: warning
+    message: "h1/p ≥ 1,6 — muka air dapat tidak stabil, akurasi menurun."
+
+  # --- klasifikasi aliran: batas modular S (regresi nomogram, docx Pers. 1)
+  - id: r
+    formula: "h2 / h1"
+  - id: S
+    formula: "1.3684 * exp(-1.78 * (h1 / L))"
+  - id: submerged
+    cases:
+      - when: "h2 <= 0"
+        formula: "0"
+      - formula: "r > S"
+
+  # --- batas keras khusus aliran tenggelam (ISO 3846)
+  - check: "submerged == 0 or (L / p >= 2.8 and L / p <= 3.2)"
+    invalid: [L, p]
+    message: "Aliran tenggelam terdeteksi, tetapi metode tenggelam hanya berlaku untuk 2,8 ≤ L/p ≤ 3,2 (ISO 3846). Pengukuran tidak sahih."
+  - check: "submerged == 0 or r < 0.975"
+    invalid: [h2, h1]
+    message: "h2/h1 ≥ 0,975 — bangunan tidak lagi berfungsi sebagai alat ukur (di luar rentang ISO 3846)."
+
+  # --- koefisien debit C: interpolasi Tabel 1 docx (nomogram SNI/ISO).
+  #     Kolom h1/L = 0,05 pada tabel asli TIDAK diikutkan (tidak lengkap dan
+  #     di bawah batas validitas h1/L > 0,1). Di luar cakupan: error (keputusan
+  #     pengguna 2026-09-16, sesuai tanda "–" pada standar).
+  - id: C
+    table2d:
+      x: "h1 / L"
+      y: "h1 / p"
+      outside: error
+      invalid: [h1, p, L]
+      message: "h1/p atau h1/L di luar cakupan nomogram — koefisien C tidak tersedia (tanda “–” pada standar)."
+      xs: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7]
+      ys: [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6]
+      values:
+        - [0.850, 0.850, 0.852, 0.859, 0.871, 0.885, 0.904, 0.927, 0.949, 0.971, 0.994, 1.019, 1.042, 1.062, 1.087, 1.110, 1.125]
+        - [0.850, 0.850, 0.851, 0.860, 0.871, 0.889, 0.903, 0.928, 0.951, 0.972, 0.997, 1.019, 1.044, 1.065, 1.090, 1.112, 1.129]
+        - [0.852, 0.851, 0.852, 0.862, 0.873, 0.889, 0.907, 0.930, 0.954, 0.976, 1.002, 1.024, 1.050, 1.072, 1.095, 1.117, 1.135]
+        - [0.855, 0.855, 0.857, 0.864, 0.874, 0.890, 0.910, 0.933, 0.956, 0.980, 1.004, 1.030, 1.054, 1.077, 1.101, 1.124, 1.139]
+        - [0.860, 0.859, 0.860, 0.866, 0.876, 0.892, 0.910, 0.934, 0.960, 0.984, 1.008, 1.035, 1.059, 1.082, 1.108, 1.131, 1.146]
+        - [0.864, 0.864, 0.863, 0.869, 0.880, 0.895, 0.915, 0.940, 0.963, 0.989, 1.014, 1.040, 1.064, 1.089, 1.112, 1.136, 1.150]
+        - [0.868, 0.868, 0.868, 0.872, 0.882, 0.899, 0.919, 0.943, 0.968, 0.993, 1.019, 1.044, 1.071, 1.095, 1.119, 1.140, 1.157]
+        - [0.873, 0.873, 0.873, 0.876, 0.886, 0.901, 0.923, 0.947, 0.972, 0.996, 1.024, 1.050, 1.075, 1.100, 1.125, 1.148, 1.161]
+        - [0.878, 0.877, 0.878, 0.881, 0.889, 0.909, 0.929, 0.950, 0.977, 1.002, 1.029, 1.055, 1.080, 1.106, 1.131, 1.152, 1.167]
+        - [0.882, 0.883, 0.883, 0.885, 0.895, 0.910, 0.932, 0.955, 0.981, 1.006, 1.033, 1.060, 1.085, 1.111, 1.136, 1.158, 1.170]
+        - [0.887, 0.887, 0.888, 0.889, 0.900, 0.917, 0.936, 0.960, 0.985, 1.012, 1.037, 1.066, 1.091, 1.118, 1.140, 1.161, 1.175]
+        - [0.890, 0.893, 0.892, 0.894, 0.906, 0.920, 0.941, 0.964, 0.990, 1.017, 1.045, 1.070, 1.096, 1.122, 1.147, 1.166, 1.178]
+        - [0.897, 0.897, 0.896, 0.900, 0.910, 0.926, 0.948, 0.970, 0.996, 1.024, 1.049, 1.075, 1.101, 1.127, 1.150, 1.171, 1.180]
+        - [0.900, 0.902, 0.903, 0.905, 0.917, 0.931, 0.952, 0.975, 1.001, 1.028, 1.054, 1.080, 1.106, 1.130, 1.153, 1.172, 1.185]
+        - [0.907, 0.907, 0.907, 0.911, 0.921, 0.937, 0.958, 0.980, 1.008, 1.032, 1.059, 1.084, 1.109, 1.136, 1.158, 1.175, 1.187]
+        - [0.910, 0.912, 0.913, 0.917, 0.928, 0.941, 0.962, 0.986, 1.012, 1.038, 1.064, 1.090, 1.114, 1.139, 1.160, 1.179, 1.188]
+        - [0.915, 0.916, 0.917, 0.921, 0.931, 0.948, 0.968, 0.991, 1.018, 1.042, 1.069, 1.093, 1.117, 1.141, 1.162, 1.180, 1.190]
+        - [0.919, 0.920, 0.922, 0.927, 0.939, 0.951, 0.972, 0.995, 1.023, 1.048, 1.074, 1.100, 1.122, 1.145, 1.163, 1.181, 1.195]
+        - [0.925, 0.925, 0.926, 0.932, 0.941, 0.959, 0.978, 1.002, 1.029, 1.052, 1.077, 1.102, 1.127, 1.149, 1.169, 1.187, 1.197]
+        - [0.927, 0.929, 0.932, 0.938, 0.948, 0.962, 0.982, 1.007, 1.034, 1.059, 1.084, 1.108, 1.130, 1.151, 1.170, 1.189, 1.200]
+        - [0.932, 0.934, 0.935, 0.942, 0.952, 0.969, 0.988, 1.013, 1.037, 1.063, 1.089, 1.111, 1.134, 1.156, 1.176, 1.191, 1.209]
+        - [0.935, 0.936, 0.940, 0.946, 0.958, 0.972, 0.994, 1.018, 1.042, 1.070, 1.094, 1.117, 1.140, 1.160, 1.180, 1.198, 1.209]
+        - [0.938, 0.941, 0.945, 0.951, 0.961, 0.979, 1.001, 1.024, 1.048, 1.073, 1.099, 1.122, 1.144, 1.164, 1.182, 1.200, 1.215]
+        - [0.943, 0.945, 0.949, 0.956, 0.969, 0.983, 1.005, 1.028, 1.054, 1.079, 1.105, 1.128, 1.149, 1.170, 1.189, 1.206, 1.219]
+        - [0.947, 0.950, 0.953, 0.960, 0.972, 0.989, 1.010, 1.035, 1.060, 1.085, 1.110, 1.133, 1.154, 1.173, 1.191, 1.211, 1.224]
+        - [0.950, 0.952, 0.957, 0.967, 0.979, 0.993, 1.016, 1.040, 1.064, 1.091, 1.115, 1.139, 1.160, 1.180, 1.199, 1.217, 1.229]
+        - [0.955, 0.959, 0.962, 0.970, 0.982, 1.000, 1.022, 1.044, 1.070, 1.096, 1.120, 1.143, 1.163, 1.183, 1.201, 1.221, 1.237]
+        - [0.956, 0.961, 0.967, 0.976, 0.988, 1.005, 1.030, 1.050, 1.075, 1.101, 1.125, 1.148, 1.170, 1.189, 1.208, 1.228, 1.240]
+        - [0.965, 0.966, 0.970, 0.980, 0.992, 1.010, 1.035, 1.057, 1.081, 1.106, 1.130, 1.151, 1.172, 1.192, 1.211, 1.232, 1.247]
+        - [0.965, 0.971, 0.977, 0.986, 0.999, 1.018, 1.040, 1.062, 1.086, 1.110, 1.135, 1.156, 1.179, 1.199, 1.219, 1.238, 1.257]
+        - [0.975, 0.975, 0.980, 0.990, 1.004, 1.022, 1.043, 1.068, 1.091, 1.115, 1.138, 1.160, 1.180, 1.200, 1.220, 1.242, 1.254]
+        - [0.980, 0.980, 0.984, 0.994, 1.010, 1.027, 1.049, 1.070, 1.094, 1.119, 1.141, 1.163, 1.183, 1.204, 1.225, 1.245, 1.253]
+
+  # --- faktor reduksi tenggelam f (docx Pers. 5 dan 6; peralihan di 0,925)
+  - id: f
+    cases:
+      - when: "submerged == 0"
+        formula: "1"
+      - when: "r <= 0.75"
+        formula: "1"
+      - when: "r <= 0.925"
+        formula: "1.045 * (0.76 - r^4.2)^0.0645"
+      - formula: "5.70 - 5.245 * r"
+
+  - id: flowType
+    cases:
+      - when: "submerged == 0"
+        text: "Kondisi aliran modular (bebas)"
+      - text: "Kondisi aliran tenggelam (non-modular)"
+
+  # --- debit (docx Pers. 3/4; 1,705 = 2/3·√(2g/3) dengan g = 9,81)
+  - id: Q
+    formula: "1.705 * b * C * f * h1^1.5"
+  - check: "isfinite(Q) and Q >= 0"
+    invalid: [h1, h2, b, p, L]
+    message: "Debit hasil perhitungan tidak valid."
+
+output:
+  Q: Q
+  litersPerSecond: "Q * 1000"
+  C: C
+  f: f
+  S: S
+  r: r
+  flowType: flowType
+
+display:
+  main: { value: litersPerSecond, decimals: 2, unit: "l/s" }
+  lines:
+    - "Koefisien debit (C) = {C:3}"
+    - "{flowType}"
+    - "Q = {Q:4} m³/s, h2/h1 = {r:3}, batas modular S = {S:3}, f = {f:3}"

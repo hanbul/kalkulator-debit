@@ -1,0 +1,53 @@
+# Metode: debit umum — persamaan pangkat Q = C·(h1 − h0)^a.
+# Untuk bangunan/lokasi dengan koefisien C dan eksponen a yang sudah
+# diketahui dari kalibrasi atau literatur. h0 = bacaan datum (titik nol
+# efektif papan duga); tinggi efektif h = h1 − h0 dalam meter.
+id: debit-umum
+name: Debit Umum (Q = C·h^a)
+description: >
+  Persamaan pelimpah umum Q = C·h^a dengan h = (h1 − h0) dalam meter dan
+  Q dalam m³/s. C dan a diambil dari kalibrasi atau literatur untuk
+  bangunan yang bersangkutan (contoh: ambang tajam persegi a = 1,5;
+  V-notch a = 2,5). h0 adalah bacaan datum papan duga; isi 0 bila papan
+  duga sudah berskala nol pada mercu.
+reference: ""
+
+messages:
+  nan: "Semua input harus berupa angka yang valid."
+
+variables:
+  dynamic:
+    - { id: h1, label: "Bacaan tinggi air", unit: cm, divide: 100 }
+  static:
+    - { id: h0, label: "Bacaan datum (h0)",  unit: cm, divide: 100, default: 0 }
+    - { id: C,  label: "Koefisien C",        unit: "", default: 1 }
+    - { id: a,  label: "Eksponen a",         unit: "", default: 1.5 }
+
+compute:
+  - check: "C > 0"
+    invalid: [C]
+    message: "Koefisien C harus lebih besar dari 0."
+  - check: "a > 0"
+    invalid: [a]
+    message: "Eksponen a harus lebih besar dari 0."
+  - id: h
+    formula: "h1 - h0"
+  - check: "h > 0"
+    invalid: [h1, h0]
+    message: "Tinggi efektif (h1 − h0) harus lebih besar dari 0."
+  - id: Q
+    formula: "C * h^a"
+  - check: "isfinite(Q) and Q >= 0"
+    invalid: [h1, h0, C, a]
+    message: "Debit hasil perhitungan tidak valid."
+
+output:
+  Q: Q
+  litersPerSecond: "Q * 1000"
+  h: h
+
+display:
+  main: { value: litersPerSecond, decimals: 2, unit: "l/s" }
+  lines:
+    - "Tinggi efektif h = {h:3} m"
+    - "Q = {Q:4} m³/s"
