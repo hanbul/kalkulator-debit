@@ -1,9 +1,16 @@
-const CACHE = 'kalkulator-debit-v1.4';
+const CACHE = 'kalkulator-debit-v2.0';
 const ASSETS = [
+  './index.html',
   './debit-pintu-sorong.html',
-  './calc/pintu-sorong.js',
   './manifest.json',
   './service-worker.js',
+  './shared/formula.js',
+  './shared/engine.js',
+  './shared/vendor/js-yaml.min.js',
+  './methods/index.yaml',
+  './methods/pintu-sorong.yaml',
+  './methods/ambang-lebar.yaml',
+  './methods/debit-umum.yaml',
   './assets/icon-192.png',
   './assets/icon-512.png'
 ];
@@ -33,10 +40,11 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   event.respondWith(
-    caches.match(event.request).then(resp => {
+    // ignoreSearch: ?m=<id> memilih kalkulator di sisi klien; berkas cache sama
+    caches.match(event.request, { ignoreSearch: true }).then(resp => {
       if (resp) return resp;
       return fetch(event.request).catch(() =>
-        caches.match('./debit-pintu-sorong.html')
+        caches.match('./index.html')
       );
     })
   );

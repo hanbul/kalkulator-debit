@@ -6,6 +6,7 @@
   <title>Kalkulator Debit</title>
   <meta name="theme-color" content="#3f51b5" />
   <meta name="description" content="Kalkulator debit bangunan ukur irigasi (shell metode)." />
+  <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./assets/icon-192.png" />
   <style>
     /* Visual sama dengan debit-pintu-sorong.html (pola UI aplikasi). */
@@ -80,6 +81,20 @@
     .dialog-body { padding: 14px 18px 20px; font-size: 15px; line-height: 1.45; max-height: 72vh; overflow: auto; }
     .close-btn { color: #444; font-size: 20px; width: 34px; height: 34px; border-radius: 999px; border: none; background: transparent; cursor: pointer; }
     .close-btn:active, .close-btn:hover { background: #eee; }
+    /* tampilan rumus di dialog info (dipindah dari debit-pintu-sorong.html) */
+    .eq-block { text-align: center; font-style: italic; font-size: 22px; margin: 6px 0 12px; font-family: 'Times New Roman', serif; line-height: 1.25; word-break: break-word; }
+    .eq-small { text-align: center; font-style: italic; font-size: 17px; margin: 6px 0 12px; font-family: 'Times New Roman', serif; line-height: 1.35; word-break: break-word; }
+    .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; }
+    .frac .top { border-bottom: 1.5px solid #111; padding: 0 4px 2px; line-height: 1.1; }
+    .frac .bottom { padding-top: 2px; line-height: 1.1; }
+    .sqrt { display: inline-flex; align-items: flex-start; }
+    .sqrt .root { font-size: 26px; line-height: 0.9; margin-right: 2px; }
+    .sqrt .radicand { border-top: 1.5px solid #111; padding: 2px 3px 0; }
+    .formula-note { margin: 10px 0 6px; }
+    .defs { margin-top: 10px; }
+    .defs div { margin: 2px 0; }
+    .inline-eqs { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 12px; font-style: italic; font-family: 'Times New Roman', serif; font-size: 16px; }
+    .inline-eqs span { white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -93,6 +108,12 @@
         </svg>
       </button>
       <span id="appTitle">Kalkulator Debit</span>
+      <button class="info-btn" id="updateBtn" aria-label="Update tersedia" title="Update tersedia" hidden style="margin-left: auto;">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 4v6l4 2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path>
+          <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"></circle>
+        </svg>
+      </button>
     </header>
 
     <div id="menu" class="menu" hidden></div>
@@ -110,6 +131,7 @@
     <div id="warnBox" class="warn-box" role="status" aria-live="polite"></div>
 
     <div class="actions" id="actions" hidden>
+      <button id="installBtn" class="action" hidden>Install App</button>
       <button id="resetBtn" class="action secondary">Reset</button>
     </div>
 
@@ -125,6 +147,20 @@
           <button id="closeDialogBtn" class="close-btn" aria-label="Tutup informasi">✕</button>
         </div>
         <div id="infoBody" class="dialog-body"></div>
+      </div>
+    </dialog>
+
+    <dialog id="updateDialog" class="info-dialog">
+      <div class="dialog-card">
+        <div class="dialog-head">
+          <h2>Update tersedia</h2>
+          <button id="closeUpdateBtn" class="close-btn" aria-label="Tutup">✕</button>
+        </div>
+        <div class="dialog-body">
+          <p>Terdapat pembaharuan aplikasi baru:</p>
+          <ul id="updateNotes"></ul>
+          <button class="action" id="confirmUpdateBtn">Update sekarang</button>
+        </div>
       </div>
     </dialog>
   </div>
@@ -174,6 +210,8 @@
           a.textContent = m.name;
           menu.appendChild(a);
         });
+        $('actions').hidden = false;   // tombol Install App tetap tersedia di halaman daftar
+        $('resetBtn').hidden = true;
       }
 
       function showCalculator(method) {
@@ -286,6 +324,12 @@
           var d = document.createElement('p');
           d.textContent = method.description || '';
           body.appendChild(d);
+          if (method.info_html) {
+            // hanya untuk berkas metode bawaan aplikasi (lihat DECISIONS.md 0011)
+            var extra = document.createElement('div');
+            extra.innerHTML = method.info_html;
+            body.appendChild(extra);
+          }
           if (method.reference) {
             var a = document.createElement('a');
             a.href = method.reference;
@@ -318,6 +362,67 @@
         var box = $('errorBox');
         box.style.display = 'block';
         box.textContent = 'Gagal memuat metode: ' + e.message;
+      });
+
+      // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
+      var CHANGELOG = {
+        version: 'v2.0',
+        notes: [
+          'Kalkulator baru: Debit Ambang Lebar (SNI 8137/ISO 3846)',
+          'Kalkulator baru: Debit Umum (Q = C·h^a)',
+          'Halaman utama baru dengan daftar kalkulator',
+          'Dimensi/lokasi tersimpan otomatis per kalkulator'
+        ]
+      };
+
+      var deferredPrompt;
+      var installBtn = $('installBtn');
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredPrompt = e;
+        installBtn.hidden = false;
+      });
+      installBtn.addEventListener('click', function () {
+        if (!deferredPrompt) return;
+        var promptEvent = deferredPrompt;
+        deferredPrompt = null; // event sekali pakai; browser kirim event baru setelah dismiss
+        promptEvent.prompt();
+        promptEvent.userChoice.then(function (choice) {
+          if (choice.outcome === 'accepted') installBtn.hidden = true;
+        });
+      });
+
+      var updateBtn = $('updateBtn');
+      var updateDialog = $('updateDialog');
+      var supportsUpdateDialog = typeof updateDialog.showModal === 'function';
+      $('updateNotes').innerHTML = CHANGELOG.notes.map(function (note) { return '<li>' + note + '</li>'; }).join('');
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./service-worker.js').then(function (reg) {
+            reg.addEventListener('updatefound', function () {
+              var newWorker = reg.installing;
+              newWorker.addEventListener('statechange', function () {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  updateBtn.hidden = false;
+                }
+              });
+            });
+          });
+        });
+        navigator.serviceWorker.addEventListener('controllerchange', function () { location.reload(); });
+      }
+
+      updateBtn.addEventListener('click', function () {
+        if (supportsUpdateDialog) updateDialog.showModal(); else updateDialog.setAttribute('open', '');
+      });
+      $('closeUpdateBtn').addEventListener('click', function () {
+        if (supportsUpdateDialog) updateDialog.close(); else updateDialog.removeAttribute('open');
+      });
+      $('confirmUpdateBtn').addEventListener('click', function () {
+        navigator.serviceWorker.getRegistration().then(function (reg) {
+          if (reg && reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+        });
       });
     })();
   </script>

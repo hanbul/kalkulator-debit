@@ -1,7 +1,7 @@
 {
   "name": "Kalkulator Debit",
   "short_name": "Kalkulator Debit",
-  "start_url": "./debit-pintu-sorong.html",
+  "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#efefef",
   "theme_color": "#3f51b5",

@@ -10,6 +10,65 @@ description: >
   aliran bebas (free flow) dan tenggelam (submerged flow).
 reference: ""
 
+# Tampilan rumus untuk dialog info (dipindah apa adanya dari
+# debit-pintu-sorong.html — sumber acuan rumus, jangan diubah).
+info_html: |
+  <div class="formula-note">Perhitungan debit dilakukan berdasarkan persamaan sebagai berikut:</div>
+  <div class="eq-block">Q = C<sub>d</sub>Ba&radic;2gh<sub>1</sub></div>
+
+  <div class="formula-note">Koefisien debit pada kondisi aliran bebas (<i>free flow</i>) adalah:</div>
+
+  <div class="eq-small">C<sub>d</sub> =
+    <span class="frac">
+      <span class="top">c<sub>c</sub></span>
+      <span class="bottom">&radic;1+&eta;</span>
+    </span>
+  </div>
+
+  <div class="formula-note">Koefisien debit pada kondisi aliran tenggelam (<i>submerged flow</i>) adalah:</div>
+  <div class="eq-small">C<sub>d</sub> = C<sub>c</sub>
+    <span class="frac">
+      <span class="top">[
+        <span class="sqrt"><span class="root">&radic;</span><span class="radicand">&xi; &minus; &radic;&xi;<sup>2</sup> &minus; (1/(&eta;&eta;) &minus; 1)<sup>2</sup>(1 &minus; 1/&lambda;<sup>2</sup>)</span></span>
+        ]<sup>1/2</sup>
+      </span>
+      <span class="bottom">1/&eta; &minus; &eta;</span>
+    </span>
+  </div>
+
+  <div class="formula-note">Aliran tenggelam terjadi jika:</div>
+  <div class="eq-small">h<sub>1</sub> &gt; h<sub>2</sub> &ge;
+    <span class="frac">
+      <span class="top">C<sub>c</sub>a</span>
+      <span class="bottom">2</span>
+    </span>
+    (&radic;(1 +
+    <span class="frac">
+      <span class="top">16</span>
+      <span class="bottom">&eta;(1+&eta;)</span>
+    </span>
+    ) &minus; 1)
+  </div>
+
+  <div class="defs">
+    <strong>Keterangan:</strong>
+    <div>Cd = koefisien debit</div>
+    <div>a = bukaan pintu (m)</div>
+    <div>B = lebar pintu (m)</div>
+    <div>g = percepatan gravitasi (9,81 m/s<sup>2</sup>)</div>
+    <div>h<sub>1</sub> = tinggi muka air di hulu pintu (m)</div>
+    <div>h<sub>2</sub> = tinggi muka air di hilir pintu (m)</div>
+    <div>Q = debit (m<sup>3</sup>/s)</div>
+    <div>Cc = koefisien kontraksi</div>
+    <div>&lambda;, &eta; dan &xi; merupakan parameter dihitung menggunakan persamaan berikut:</div>
+  </div>
+
+  <div class="inline-eqs">
+    <span>&lambda; = h<sub>1</sub>/h<sub>2</sub></span>
+    <span>&eta; = C<sub>c</sub>a/h<sub>1</sub></span>
+    <span>&xi; = (1/&eta; &minus; 1)<sup>2</sup> + 2(&lambda; &minus; 1)</span>
+  </div>
+
 constants:
   g: 9.81
 
