@@ -389,10 +389,11 @@
     });
     installBtn.addEventListener('click', async () => {
       if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      await deferredPrompt.userChoice;
-      deferredPrompt = null;
-      installBtn.hidden = true;
+      const promptEvent = deferredPrompt;
+      deferredPrompt = null; // event is single-use; browser fires a new one after dismiss
+      promptEvent.prompt();
+      const { outcome } = await promptEvent.userChoice;
+      if (outcome === 'accepted') installBtn.hidden = true;
     });
 
     const infoBtn = document.getElementById('infoBtn');
