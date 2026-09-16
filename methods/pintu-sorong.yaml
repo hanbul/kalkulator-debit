@@ -1,0 +1,140 @@
+# Metode: debit pintu sorong (sliding gate) — aliran bebas dan tenggelam.
+# Port 1:1 dari calc/pintu-sorong.js. Sumber rumus: dialog info aplikasi
+# (lihat CLAUDE.md "Key formula reference" dan DECISIONS.md 0006).
+# Konstanta 0.83 dan 0.01 berasal dari literatur — jangan diubah.
+id: pintu-sorong
+name: Debit Pintu Sorong
+description: >
+  Menghitung debit melalui pintu sorong berdasarkan tinggi air hulu/hilir,
+  bukaan pintu, lebar pintu, dan koefisien kontraksi. Mendukung kondisi
+  aliran bebas (free flow) dan tenggelam (submerged flow).
+reference: ""
+
+constants:
+  g: 9.81
+
+messages:
+  nan: "Semua input harus berupa angka yang valid."
+
+variables:
+  dynamic:
+    - { id: h1, label: "Tinggi air di hulu",  unit: cm, divide: 100 }
+    - { id: h2, label: "Tinggi air di hilir", unit: cm, divide: 100 }
+    - { id: a,  label: "Bukaan pintu",        unit: cm, divide: 100 }
+  static:
+    - { id: b,  label: "Lebar",                    unit: cm, divide: 100 }
+    - { id: cc, label: "Koefisien Kontraksi (Cc)", unit: "", default: 0.6 }
+
+compute:
+  # --- validasi input (urutan dan pesan sama persis dengan calc/pintu-sorong.js)
+  - check: "h1 > 0"
+    invalid: [h1]
+    message: "Tinggi air di hulu harus lebih besar dari 0 cm."
+  - check: "h2 >= 0"
+    invalid: [h2]
+    message: "Tinggi air di hilir tidak boleh negatif."
+  - check: "a > 0"
+    invalid: [a]
+    message: "Bukaan pintu harus lebih besar dari 0 cm."
+  - check: "b > 0"
+    invalid: [b]
+    message: "Lebar pintu harus lebih besar dari 0 cm."
+  - check: "cc > 0 and cc < 1"
+    invalid: [cc]
+    message: "Koefisien kontraksi (Cc) harus di antara 0 dan 1."
+  - check: "h2 <= h1"
+    invalid: [h2, h1]
+    message: "Tinggi air di hilir tidak boleh lebih besar dari tinggi air di hulu."
+  - check: "a <= 0.83 * h1"   # batas literatur (DECISIONS.md 0006)
+    invalid: [a, h1]
+    message: "Bukaan pintu terlalu besar (a > 0.83 h1), rumus debit tidak berlaku."
+
+  # --- h2 <= 0: pakai 1% dari h1 agar aliran bebas dapat dihitung (DECISIONS.md 0006)
+  - id: h2
+    cases:
+      - when: "h2 <= 0"
+        formula: "0.01 * h1"
+        warning: "Tinggi air di hilir ≤ 0, perhitungan menggunakan aliran bebas (free flow)."
+      - formula: "h2"
+
+  # --- parameter tak berdimensi
+  - id: lambda
+    formula: "h1 / h2"
+  - id: eta
+    formula: "cc * a / h1"
+  - id: xi
+    formula: "(1 / eta - 1)^2 + 2 * (lambda - 1)"
+
+  - check: "isfinite(eta) and eta > 0"
+    invalid: [cc, a, h1]
+    message: "Nilai η tidak valid. Periksa Cc, bukaan pintu, dan tinggi air di hulu."
+  - check: "isfinite(lambda)"
+    invalid: [h1, h2]
+    message: "Nilai λ tidak valid."
+  - check: "isfinite(xi)"
+    invalid: [h1, h2, a, cc]
+    message: "Nilai ξ tidak valid dari kombinasi input saat ini."
+
+  # --- batas aliran bebas dan pemilihan kondisi aliran
+  - id: freeFlowLimit
+    formula: "(cc * a / 2) * (sqrt(1 + 16 / (eta * (1 + eta))) - 1)"
+  - check: "isfinite(freeFlowLimit) and freeFlowLimit >= 0"
+    invalid: [h1, h2, a, cc]
+    message: "Batas aliran bebas tidak valid dari kombinasi input saat ini."
+  - id: freeFlow
+    formula: "h2 < freeFlowLimit"
+
+  # --- cabang tenggelam (nilai dummy 0 saat aliran bebas; check dilewati via freeFlow)
+  - id: radicand2
+    cases:
+      - when: "freeFlow == 1"
+        formula: "0"
+      - formula: "xi * xi - (1 / (eta * eta) - 1)^2 * (1 - 1 / (lambda * lambda))"
+  - check: "freeFlow == 1 or (isfinite(radicand2) and radicand2 >= 0)"
+    invalid: [h1, h2, a, cc]
+    message: "Persamaan submerged flow menghasilkan akar negatif. Periksa input."
+  - id: bracket
+    cases:
+      - when: "freeFlow == 1"
+        formula: "0"
+      - formula: "xi - sqrt(radicand2)"
+  - check: "freeFlow == 1 or (isfinite(bracket) and bracket >= 0)"
+    invalid: [h1, h2, a, cc]
+    message: "Bagian dalam akar pada Cd submerged flow tidak valid."
+  - id: denominator
+    formula: "1 / eta - eta"
+  - check: "freeFlow == 1 or (isfinite(denominator) and denominator > 0)"
+    invalid: [h1, a, cc]
+    message: "Penyebut pada persamaan Cd submerged flow tidak valid."
+
+  # --- koefisien debit dan jenis aliran
+  - id: Cd
+    cases:
+      - when: "freeFlow == 1"
+        formula: "cc / sqrt(1 + eta)"
+      - formula: "cc * (sqrt(bracket) / denominator)"
+  - check: "freeFlow == 1 or (isfinite(Cd) and Cd > 0)"
+    invalid: [h1, h2, a, cc]
+    message: "Nilai Cd tidak valid dari persamaan submerged flow."
+  - id: flowType
+    cases:
+      - when: "freeFlow == 1"
+        text: "Kondisi aliran bebas (free flow)"
+      - text: "Kondisi aliran tenggelam (submerged flow)"
+
+  # --- debit
+  - id: Q
+    formula: "Cd * b * a * sqrt(2 * g * h1)"
+  - check: "isfinite(Q) and Q >= 0"
+    invalid: [h1, h2, a, b, cc]
+    message: "Debit hasil perhitungan tidak valid."
+
+output:
+  Q: Q
+  litersPerSecond: "Q * 1000"
+  Cd: Cd
+  flowType: flowType
+  lambda: lambda
+  eta: eta
+  xi: xi
+  freeFlowLimit: freeFlowLimit

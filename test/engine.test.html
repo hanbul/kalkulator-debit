@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Test — method engine</title>
+  <style>
+    body { font-family: monospace; padding: 16px; }
+    .pass { color: #1b7f37; }
+    .fail { color: #c62828; font-weight: bold; }
+    h1 { font-size: 18px; }
+    pre { margin: 2px 0; }
+  </style>
+</head>
+<body>
+  <h1>Method engine — formula, interpolation, equivalence</h1>
+  <p>Butuh server lokal (serve.ps1) — file YAML dimuat via fetch.</p>
+  <div id="out"></div>
+  <script src="../shared/vendor/js-yaml.min.js"></script>
+  <script src="../shared/formula.js"></script>
+  <script src="../shared/engine.js"></script>
+  <script src="../calc/pintu-sorong.js"></script>
+  <script>
+    const out = document.getElementById('out');
+    let failures = 0;
+    function log(ok, msg) {
+      if (!ok) failures++;
+      const p = document.createElement('pre');
+      p.className = ok ? 'pass' : 'fail';
+      p.textContent = (ok ? 'PASS ' : 'FAIL ') + msg;
+      out.appendChild(p);
+    }
+    function eq(name, got, want) { log(Object.is(got, want), name + (Object.is(got, want) ? '' : ' — got ' + got + ' want ' + want)); }
+    function approx(name, got, want, tol) { const ok = Math.abs(got - want) <= tol; log(ok, name + (ok ? '' : ' — got ' + got + ' want ' + want)); }
+    function throws(name, fn, part) {
+      try { fn(); log(false, name + ' — expected error, none thrown'); }
+      catch (e) { const ok = !part || String(e.message).indexOf(part) !== -1; log(ok, name + (ok ? '' : ' — wrong error: ' + e.message)); }
+    }
+
+    // ---------- A. formula parser ----------
+    const F = (src, env) => Formula.run(src, env || {});
+    eq('precedence mul over add', F('2 + 3 * 4'), 14);
+    eq('parens', F('(2 + 3) * 4'), 20);
+    eq('power right-assoc', F('2^3^2'), 512);
+    eq('neg binds below power', F('-2^2'), -4);            // same as JS -Math.pow(2,2)
+    eq('power of negative exponent', F('2^-3'), 0.125);
+    eq('division left-assoc', F('12 / 3 / 2'), 2);
+    eq('sqrt', F('sqrt(9)'), 3);
+    approx('exp', F('exp(1)'), Math.E, 1e-12);
+    eq('min var-args', F('min(3, 5, 1)'), 1);
+    eq('abs', F('abs(-7)'), 7);
+    eq('comparison true', F('1 < 2'), 1);
+    eq('comparison false', F('2 <= 1'), 0);
+    eq('equality', F('2 == 2'), 1);
+    eq('and', F('1 < 2 and 3 > 4'), 0);
+    eq('or', F('1 < 2 or 3 > 4'), 1);
+    eq('not', F('not 0'), 1);
+    eq('isfinite of infinity', F('isfinite(1 / 0)'), 0);
+    eq('variables from env', F('cc * a / h1', { cc: 0.6, a: 0.2, h1: 1 }), 0.12);
+    throws('unknown variable', () => F('x + 1'), 'Variabel tidak dikenal');
+    throws('unknown function', () => F('foo(3)'), 'Fungsi tidak dikenal');
+    throws('trailing garbage', () => F('2 + 3 5'), 'Rumus tidak valid');
+    throws('unclosed paren', () => F('(2 + 3'), 'Rumus tidak valid');
+
+    // ---------- B. 1D interpolation ----------
+    const i1 = MethodEngine.interp1;
+    eq('interp1 midpoint', i1([0, 10], [0, 100], 5).v, 50);
+    eq('interp1 exact node', i1([0, 5, 10], [0, 40, 100], 5).v, 40);
+    eq('interp1 clamp below', i1([2, 10], [20, 100], 0).v, 20);
+    eq('interp1 outside flag below', i1([2, 10], [20, 100], 0).outside, true);
+    eq('interp1 clamp above', i1([2, 10], [20, 100], 12).v, 100);
+    eq('interp1 inside no flag', i1([2, 10], [20, 100], 6).outside, false);
+
+    // ---------- C. 2D interpolation — real slice of the ambang lebar C table ----------
+    // SNI 8137 / ISO 3846 (docx Tabel 1): rows h1/p, columns h1/L.
+    // Worked example in the docx: h1/p = 1,15 and h1/L = 0,383 -> C = 0,950.
+    const C_xs = [0.3, 0.4];             // h1/L
+    const C_ys = [1.1, 1.15, 1.2];       // h1/p
+    const C_values = [[0.940, 0.946], [0.945, 0.951], [0.949, 0.956]];
+    approx('interp2 docx worked example C=0,950',
+      MethodEngine.interp2(C_xs, C_ys, C_values, 0.383, 1.15).v, 0.950, 0.001);
+    eq('interp2 exact corner', MethodEngine.interp2(C_xs, C_ys, C_values, 0.3, 1.1).v, 0.940);
+    eq('interp2 outside flag', MethodEngine.interp2(C_xs, C_ys, C_values, 0.5, 1.15).outside, true);
+
+    // table steps through the engine, incl. outside: error
+    const tableMethod = {
+      variables: { dynamic: [{ id: 'x' }] },
+      compute: [
+        { id: 'y', table: { x: 'x', points: [[0, 0], [10, 100]], outside: 'error', invalid: ['x'], message: 'Di luar tabel.' } }
+      ],
+      output: { y: 'y' }
+    };
+    eq('engine table interpolates', MethodEngine.run(tableMethod, { x: 5 }).y, 50);
+    eq('engine table outside errors', MethodEngine.run(tableMethod, { x: 20 }).message, 'Di luar tabel.');
+
+    // ---------- D. equivalence: methods/pintu-sorong.yaml vs calc/pintu-sorong.js ----------
+    const NUMERIC = ['Q', 'litersPerSecond', 'Cd', 'lambda', 'eta', 'xi', 'freeFlowLimit'];
+    function compare(name, input, method) {
+      const want = PintuSorong.computeDischarge(input);
+      const got = MethodEngine.run(method, input);
+      if (want.ok !== got.ok) { log(false, name + ' — ok mismatch: want ' + want.ok + ' got ' + JSON.stringify(got)); return false; }
+      if (!want.ok) {
+        const same = want.message === got.message && JSON.stringify(want.invalid) === JSON.stringify(got.invalid);
+        if (!same) log(false, name + ' — error mismatch: want ' + JSON.stringify(want) + ' got ' + JSON.stringify(got));
+        return same;
+      }
+      const badNum = NUMERIC.filter(k => !Object.is(want[k], got[k]));
+      const badRest = (want.flowType !== got.flowType ? ['flowType'] : [])
+        .concat((want.warning || null) !== (got.warning || null) ? ['warning'] : []);
+      const bad = badNum.concat(badRest);
+      if (bad.length) log(false, name + ' — mismatch ' + bad.map(k => k + ': want ' + want[k] + ' got ' + got[k]).join(', '));
+      return bad.length === 0;
+    }
+
+    fetch('../methods/pintu-sorong.yaml')
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(text => {
+        const method = jsyaml.load(text);
+
+        // golden cases from test/pintu-sorong.test.html
+        [
+          ['free_small_tail', { h1: 100, h2: 10, a: 20, b: 100, cc: 0.6 }],
+          ['submerged', { h1: 100, h2: 90, a: 20, b: 100, cc: 0.6 }],
+          ['h2_zero_fallback', { h1: 100, h2: 0, a: 20, b: 100, cc: 0.6 }],
+          ['submerged_alt', { h1: 80, h2: 60, a: 15, b: 120, cc: 0.61 }],
+          ['err_a_gt_083h1', { h1: 100, h2: 10, a: 90, b: 100, cc: 0.6 }],
+          ['err_h2_gt_h1', { h1: 50, h2: 60, a: 10, b: 100, cc: 0.6 }],
+          ['comma_decimal', { h1: 100, h2: 10, a: '12,5', b: 100, cc: '0,6' }],
+          ['nan_input', { h1: 'abc', h2: 10, a: 20, b: 100, cc: 0.6 }]
+        ].forEach(([name, input]) => { if (compare(name, input, method)) log(true, name); });
+
+        // sweep: exact float equality across a broad grid (incl. invalid combos)
+        let checked = 0, badCount = 0;
+        for (const h1 of [20, 50, 100, 150])
+          for (const h2 of [0, 5, 30, 60, 90, 120])
+            for (const a of [5, 15, 40, 80])
+              for (const b of [50, 100])
+                for (const cc of [0.4, 0.6, 0.9]) {
+                  checked++;
+                  if (!compare('sweep h1=' + h1 + ' h2=' + h2 + ' a=' + a + ' b=' + b + ' cc=' + cc,
+                    { h1, h2, a, b, cc }, method)) badCount++;
+                }
+        log(badCount === 0, 'sweep exact equality: ' + (checked - badCount) + '/' + checked + ' identical');
+
+        finish();
+      })
+      .catch(e => { log(false, 'YAML load: ' + e.message + ' (jalankan lewat server lokal, bukan file://)'); finish(); });
+
+    function finish() {
+      const summary = document.createElement('h1');
+      summary.className = failures ? 'fail' : 'pass';
+      summary.textContent = failures ? (failures + ' FAILED') : 'ALL PASSED';
+      out.appendChild(summary);
+      window.__testFailures = failures;
+    }
+  </script>
+</body>
+</html>
