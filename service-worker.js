@@ -1,4 +1,4 @@
-const CACHE = 'kalkulator-debit-v2.0';
+const CACHE = 'kalkulator-debit-v2.1';
 const ASSETS = [
   './index.html',
   './debit-pintu-sorong.html',

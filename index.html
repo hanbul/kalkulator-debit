@@ -71,6 +71,12 @@
     .field.invalid { border-bottom-color: #c62828; }
     .menu { padding: 26px 20px; display: grid; gap: 14px; }
     .menu a { display: block; background: var(--white); border-radius: 10px; padding: 16px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
+    .menu-head { color: var(--muted); font-size: 14px; margin-top: 6px; }
+    .menu-row { display: flex; gap: 8px; }
+    .menu-row a { flex: 1; }
+    .del-btn { border: none; background: transparent; color: var(--muted); font-size: 18px; width: 44px; border-radius: 10px; cursor: pointer; }
+    .del-btn:active, .del-btn:hover { background: rgba(0,0,0,0.06); }
+    .menu-actions { display: flex; gap: 10px; flex-wrap: wrap; }
     .info-dialog { border: none; padding: 0; background: transparent; max-width: min(94vw, 420px); width: 100%; }
     .info-dialog::backdrop { background: rgba(0,0,0,0.35); }
     dialog:not([open]) { display: none; }
@@ -200,16 +206,123 @@
         }).then(function (text) { return jsyaml.load(text); });
       }
 
+      // ----- lokasi tersimpan + log pengukuran (localStorage, sepenuhnya offline)
+      function getLocations() { return storageGet('kd-locations') || {}; }
+      function setLocations(o) { storageSet('kd-locations', o); }
+      function getLog() { return storageGet('kd-log') || []; }
+      function setLog(l) { storageSet('kd-log', l); }
+
+      // CSV untuk Excel Indonesia: pemisah kolom ";" dan desimal koma
+      function csvNumber(v, dec) {
+        return (Number.isFinite(v) ? v.toFixed(dec) : '').replace('.', ',');
+      }
+      function csvField(v) {
+        v = String(v);
+        return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+      }
+      function buildCsv(entries) {
+        var header = ['waktu', 'lokasi', 'metode', 'input', 'Q (m3/s)', 'Q (l/s)', 'peringatan'];
+        var lines = [header.join(';')];
+        entries.forEach(function (e) {
+          lines.push([
+            e.t,
+            e.loc || '',
+            e.m,
+            Object.keys(e.in).map(function (k) { return k + '=' + e.in[k]; }).join(' '),
+            csvNumber(e.Q, 6),
+            csvNumber(e.ls, 2),
+            (e.warn || []).join(' | ')
+          ].map(csvField).join(';'));
+        });
+        return lines.join('\r\n');
+      }
+      function downloadCsv() {
+        var csv = '﻿' + buildCsv(getLog()); // BOM agar Excel membaca UTF-8
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'log-kalkulator-debit-' + new Date().toISOString().slice(0, 10) + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(a.href);
+      }
+      window.KD = { buildCsv: buildCsv }; // hook verifikasi (dipakai pengujian manual)
+
       function showMenu(index) {
         $('appTitle').textContent = 'Kalkulator Debit';
         var menu = $('menu');
         menu.hidden = false;
+
+        function methodName(id) {
+          var m = index.methods.filter(function (x) { return x.id === id; })[0];
+          return m ? m.name : id;
+        }
+
+        var locs = getLocations();
+        var names = Object.keys(locs).sort();
+        if (names.length) {
+          var lh = document.createElement('div');
+          lh.className = 'menu-head';
+          lh.textContent = 'Lokasi tersimpan';
+          menu.appendChild(lh);
+          names.forEach(function (name) {
+            var row = document.createElement('div');
+            row.className = 'menu-row';
+            var a = document.createElement('a');
+            a.href = '?m=' + encodeURIComponent(locs[name].method) + '&loc=' + encodeURIComponent(name);
+            a.textContent = name + ' — ' + methodName(locs[name].method);
+            var del = document.createElement('button');
+            del.className = 'del-btn';
+            del.textContent = '✕';
+            del.setAttribute('aria-label', 'Hapus lokasi ' + name);
+            del.addEventListener('click', function () {
+              if (!confirm('Hapus lokasi "' + name + '"?')) return;
+              var cur = getLocations();
+              delete cur[name];
+              setLocations(cur);
+              location.reload();
+            });
+            row.appendChild(a); row.appendChild(del);
+            menu.appendChild(row);
+          });
+        }
+
+        var kh = document.createElement('div');
+        kh.className = 'menu-head';
+        kh.textContent = 'Kalkulator';
+        menu.appendChild(kh);
         index.methods.forEach(function (m) {
           var a = document.createElement('a');
           a.href = '?m=' + encodeURIComponent(m.id);
           a.textContent = m.name;
           menu.appendChild(a);
         });
+
+        var log = getLog();
+        if (log.length) {
+          var gh = document.createElement('div');
+          gh.className = 'menu-head';
+          gh.textContent = 'Log pengukuran';
+          menu.appendChild(gh);
+          var bar = document.createElement('div');
+          bar.className = 'menu-actions';
+          var dl = document.createElement('button');
+          dl.className = 'action';
+          dl.textContent = 'Unduh CSV (' + log.length + ' catatan)';
+          dl.addEventListener('click', downloadCsv);
+          var clr = document.createElement('button');
+          clr.className = 'action secondary';
+          clr.textContent = 'Hapus log';
+          clr.addEventListener('click', function () {
+            if (!confirm('Hapus seluruh ' + log.length + ' catatan pengukuran? Unduh CSV dulu bila masih diperlukan.')) return;
+            setLog([]);
+            location.reload();
+          });
+          bar.appendChild(dl); bar.appendChild(clr);
+          menu.appendChild(bar);
+        }
+
         $('actions').hidden = false;   // tombol Install App tetap tersedia di halaman daftar
         $('resetBtn').hidden = true;
       }
@@ -219,8 +332,14 @@
           .concat(method.variables && method.variables.static || []);
         var staticIds = (method.variables && method.variables.static || []).map(function (v) { return v.id; });
         var storageKey = 'kd-static-' + method.id;
-        var savedStatic = storageGet(storageKey) || {};
+
+        // lokasi aktif (?loc=): nilai statis diambil dari & disimpan ke lokasi itu
+        var locName = new URLSearchParams(location.search).get('loc');
+        var allLocs = getLocations();
+        if (locName && (!allLocs[locName] || allLocs[locName].method !== method.id)) locName = null;
+        var savedStatic = locName ? (allLocs[locName].values || {}) : (storageGet(storageKey) || {});
         var inputs = {};
+        var lastResult = null;
 
         $('appTitle').textContent = method.name;
         document.title = method.name;
@@ -263,9 +382,33 @@
         if (staticIds.length) {
           var sec = document.createElement('div');
           sec.className = 'section-label';
-          sec.textContent = 'Dimensi / lokasi (tersimpan otomatis)';
+          sec.textContent = locName
+            ? 'Dimensi / lokasi — ' + locName + ' (tersimpan otomatis)'
+            : 'Dimensi / lokasi (tersimpan otomatis)';
           form.appendChild(sec);
           (method.variables.static || []).forEach(function (v) { form.appendChild(buildRow(v)); });
+
+          var saveLocBtn = document.createElement('button');
+          saveLocBtn.className = 'action secondary';
+          saveLocBtn.type = 'button';
+          saveLocBtn.textContent = locName ? 'Simpan sebagai lokasi lain…' : 'Simpan sebagai lokasi…';
+          saveLocBtn.addEventListener('click', function () {
+            var name = prompt('Nama lokasi (contoh: BMK1):', '');
+            if (!name) return;
+            name = name.trim();
+            if (!name) return;
+            var cur = getLocations();
+            if (cur[name] && !confirm('Lokasi "' + name + '" sudah ada. Timpa?')) return;
+            var values = {};
+            staticIds.forEach(function (id) { values[id] = inputs[id].value; });
+            cur[name] = { method: method.id, values: values };
+            setLocations(cur);
+            locName = name;
+            sec.textContent = 'Dimensi / lokasi — ' + locName + ' (tersimpan otomatis)';
+            saveLocBtn.textContent = 'Simpan sebagai lokasi lain…';
+            history.replaceState(null, '', '?m=' + encodeURIComponent(method.id) + '&loc=' + encodeURIComponent(locName));
+          });
+          form.appendChild(saveLocBtn);
         }
 
         function setBox(id, text) {
@@ -280,11 +423,17 @@
 
           var saved = {};
           staticIds.forEach(function (id) { saved[id] = values[id]; });
-          storageSet(storageKey, saved);
+          if (locName) {
+            var cur = getLocations();
+            if (cur[locName]) { cur[locName].values = saved; setLocations(cur); }
+          } else {
+            storageSet(storageKey, saved);
+          }
 
           Object.keys(inputs).forEach(function (id) { inputs[id].classList.remove('invalid'); });
 
           var res = MethodEngine.run(method, values);
+          lastResult = res;
           if (!res.ok) {
             (res.invalid || []).forEach(function (id) { if (inputs[id]) inputs[id].classList.add('invalid'); });
             setBox('errorBox', res.message);
@@ -314,6 +463,25 @@
           vars.forEach(function (v) { inputs[v.id].value = v.default !== undefined ? v.default : 0; });
           recalc();
         });
+
+        // Catat: tambahkan pengukuran saat ini ke log (localStorage)
+        var recordBtn = document.createElement('button');
+        recordBtn.className = 'action';
+        recordBtn.textContent = 'Catat';
+        recordBtn.addEventListener('click', function () {
+          function flash(text) {
+            recordBtn.textContent = text;
+            setTimeout(function () { recordBtn.textContent = 'Catat'; }, 1500);
+          }
+          if (!lastResult || !lastResult.ok) { flash('Input belum valid'); return; }
+          var entry = { t: new Date().toISOString(), loc: locName || null, m: method.id, in: {}, Q: lastResult.Q, ls: lastResult.litersPerSecond, warn: lastResult.warnings || [] };
+          Object.keys(inputs).forEach(function (id) { entry.in[id] = inputs[id].value; });
+          var log = getLog();
+          log.push(entry);
+          setLog(log);
+          flash('Tercatat ✓ (' + log.length + ')');
+        });
+        $('actions').insertBefore(recordBtn, $('resetBtn'));
 
         // dialog info: deskripsi + tautan referensi
         var infoDialog = $('infoDialog');
@@ -366,12 +534,13 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v2.0',
+        version: 'v2.1',
         notes: [
+          'Lokasi tersimpan (mis. BMK1) di halaman utama',
+          'Log pengukuran dengan tombol Catat + unduh CSV',
           'Kalkulator baru: Debit Ambang Lebar (SNI 8137/ISO 3846)',
           'Kalkulator baru: Debit Umum (Q = C·h^a)',
-          'Halaman utama baru dengan daftar kalkulator',
-          'Dimensi/lokasi tersimpan otomatis per kalkulator'
+          'Halaman utama baru dengan daftar kalkulator'
         ]
       };
 
