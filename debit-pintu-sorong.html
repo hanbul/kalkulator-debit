@@ -331,7 +331,11 @@
     const flowLine = document.getElementById('flowLine');
     const detailLine = document.getElementById('detailLine');
 
-    function round(v, n=2) { return Number.isFinite(v) ? Number(v).toFixed(n) : '0.00'; }
+    function round(v, n=2) {
+      if (!Number.isFinite(v)) return '0.00';
+      const f = 10 ** n; // pre-round at the target decimal so toFixed doesn't truncate values like 1.005
+      return (Math.round((v + Number.EPSILON) * f) / f).toFixed(n);
+    }
 
     const errorBox = document.getElementById('errorBox');
 
