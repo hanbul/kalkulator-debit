@@ -10,16 +10,19 @@
 //     dynamic: [ { id, label, unit, divide?, default? } ]  — per-measurement
 //     static:  [ { id, label, unit, divide?, default? } ]  — per-location
 //   compute: ordered list of steps, each ONE of:
-//     { check, invalid: [ids], message }               — expr must be truthy
+//     { check, invalid: [ids], message, level? }       — expr must be truthy;
+//         level: "error" (default, stops with no result — hard limit) or
+//         "warning" (soft limit: computation continues, message is collected)
 //     { id, formula }                                  — assign expression
 //     { id, cases: [ { when?, formula|text, warning? } ] } — first match wins;
 //         a case without `when` is the fallback
 //     { id, table:   { x, points: [[x,y],...], outside?, invalid?, message? } }
 //     { id, table2d: { x, y, xs, ys, values, outside?, invalid?, message? } }
-//         outside: "clamp" (default) or "error"
+//         outside: "clamp" (default, silent), "warn" (clamp + warning),
+//         or "error" (hard limit)
 //   output: { field: "expr or variable id" }
 //
-// Result: { ok:true, warning, <output fields> }
+// Result: { ok:true, warning, warnings: [..], <output fields> }
 //      or { ok:false, invalid:[ids], message }
 (function (root) {
   'use strict';
@@ -78,14 +81,17 @@
       env[v.id] = v.divide ? parsed[v.id] / v.divide : parsed[v.id];
     });
 
-    var warning = null;
+    var warnings = [];
 
     var steps = method.compute || [];
     for (var s = 0; s < steps.length; s++) {
       var step = steps[s];
       try {
         if (step.check !== undefined) {
-          if (Formula.run(step.check, env) === 0) return fail(step.invalid, step.message);
+          if (Formula.run(step.check, env) === 0) {
+            if (step.level === 'warning') warnings.push(step.message);
+            else return fail(step.invalid, step.message);
+          }
         } else if (step.formula !== undefined) {
           env[step.id] = Formula.run(step.formula, env);
         } else if (step.cases !== undefined) {
@@ -94,7 +100,7 @@
             var cs = step.cases[c];
             if (cs.when === undefined || Formula.run(cs.when, env) !== 0) {
               env[step.id] = cs.text !== undefined ? cs.text : Formula.run(cs.formula, env);
-              if (cs.warning) warning = cs.warning;
+                if (cs.warning) warnings.push(cs.warning);
               matched = true;
               break;
             }
@@ -105,14 +111,20 @@
           var xs1 = t.points.map(function (p) { return p[0]; });
           var ys1 = t.points.map(function (p) { return p[1]; });
           var r1 = interp1(xs1, ys1, Formula.run(t.x, env));
-          if (r1.outside && t.outside === 'error')
-            return fail(t.invalid, t.message || 'Nilai di luar cakupan tabel untuk "' + step.id + '".');
+          if (r1.outside) {
+            var msg1 = t.message || 'Nilai di luar cakupan tabel untuk "' + step.id + '".';
+            if (t.outside === 'error') return fail(t.invalid, msg1);
+            if (t.outside === 'warn') warnings.push(msg1);
+          }
           env[step.id] = r1.v;
         } else if (step.table2d !== undefined) {
           var t2 = step.table2d;
           var r2 = interp2(t2.xs, t2.ys, t2.values, Formula.run(t2.x, env), Formula.run(t2.y, env));
-          if (r2.outside && t2.outside === 'error')
-            return fail(t2.invalid, t2.message || 'Nilai di luar cakupan tabel untuk "' + step.id + '".');
+          if (r2.outside) {
+            var msg2 = t2.message || 'Nilai di luar cakupan tabel untuk "' + step.id + '".';
+            if (t2.outside === 'error') return fail(t2.invalid, msg2);
+            if (t2.outside === 'warn') warnings.push(msg2);
+          }
           env[step.id] = r2.v;
         } else {
           return fail([], 'Metode tidak valid: langkah ke-' + (s + 1) + ' tidak dikenal.');
@@ -122,7 +134,8 @@
       }
     }
 
-    var result = { ok: true, warning: warning };
+    // `warning` (first one) kept for compatibility with the pintu-sorong result shape
+    var result = { ok: true, warning: warnings.length ? warnings[0] : null, warnings: warnings };
     var output = method.output || {};
     try {
       Object.keys(output).forEach(function (key) {
