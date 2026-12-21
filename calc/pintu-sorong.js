@@ -5,7 +5,8 @@
   'use strict';
 
   var G = 9.81;                    // gravitasi (m/s^2)
-  var FREE_FLOW_GATE_LIMIT = 0.83; // a/h1 di atas nilai ini rumus debit tidak akurat (literatur)
+  // batas transisi orifis/non-orifis a/h1 sebagai fungsi S = h2/h1 (Alminagorta & Merkley 2009)
+  function gateLimit(S) { return -1.124 * Math.pow(S, 3) + 3.330 * Math.pow(S, 2) - 2.717 * S + 1.506; }
   var MIN_TAILWATER_RATIO = 0.01;  // bila h2<=0, pakai 1% dari h1 agar free-flow bisa dihitung
 
   function parseLocaleFloat(v) {
@@ -34,8 +35,8 @@
     if (raw.b <= 0)  return invalid(['b'], 'Lebar pintu harus lebih besar dari 0 cm.');
     if (raw.cc <= 0 || raw.cc >= 1) return invalid(['cc'], 'Koefisien kontraksi (Cc) harus di antara 0 dan 1.');
     if (raw.h2 > raw.h1) return invalid(['h2','h1'], 'Tinggi air di hilir tidak boleh lebih besar dari tinggi air di hulu.');
-    if (raw.a > FREE_FLOW_GATE_LIMIT * raw.h1)
-      return invalid(['a','h1'], 'Bukaan pintu terlalu besar (a > 0.83 h1), rumus debit tidak berlaku.');
+    if (raw.a > gateLimit(raw.h2 / raw.h1) * raw.h1)
+      return invalid(['a','h1'], 'Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis), rumus debit tidak berlaku.');
 
     var h1 = cmToM(raw.h1);
     var a  = cmToM(raw.a);

@@ -1,14 +1,14 @@
 # Metode: debit pintu sorong (sliding gate) — aliran bebas dan tenggelam.
 # Port 1:1 dari calc/pintu-sorong.js. Sumber rumus: dialog info aplikasi
 # (lihat CLAUDE.md "Key formula reference" dan DECISIONS.md 0006).
-# Konstanta 0.83 dan 0.01 berasal dari literatur — jangan diubah.
+# Batas bukaan pintu (a/h1) dan konstanta 0.01 berasal dari literatur — jangan diubah.
 id: pintu-sorong
 name: Debit Pintu Sorong
 description: >
   Menghitung debit melalui pintu sorong berdasarkan tinggi air hulu/hilir,
   bukaan pintu, lebar pintu, dan koefisien kontraksi. Mendukung kondisi
   aliran bebas (free flow) dan tenggelam (submerged flow).
-reference: ""
+reference: "Alminagorta, O., & Merkley, G. P. (2009). Transitional Flow between Orifice and Nonorifice Regimes at a Rectangular Sluice Gate. Journal of Irrigation and Drainage Engineering, 135(3), 382–387. https://doi.org/10.1061/(ASCE)IR.1943-4774.0000071"
 
 # Tampilan rumus untuk dialog info (dipindah apa adanya dari
 # debit-pintu-sorong.html — sumber acuan rumus, jangan diubah).
@@ -104,9 +104,12 @@ compute:
   - check: "h2 <= h1"
     invalid: [h2, h1]
     message: "Tinggi air di hilir tidak boleh lebih besar dari tinggi air di hulu."
-  - check: "a <= 0.83 * h1"   # batas literatur (DECISIONS.md 0006)
+  # batas transisi orifis/non-orifis: a/h1 <= k(S), S = h2/h1 (Alminagorta & Merkley 2009, DECISIONS.md 0013)
+  - id: gateLimit
+    formula: "-1.124 * (h2 / h1)^3 + 3.330 * (h2 / h1)^2 - 2.717 * (h2 / h1) + 1.506"
+  - check: "a <= gateLimit * h1"
     invalid: [a, h1]
-    message: "Bukaan pintu terlalu besar (a > 0.83 h1), rumus debit tidak berlaku."
+    message: "Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis), rumus debit tidak berlaku."
 
   # --- h2 <= 0: pakai 1% dari h1 agar aliran bebas dapat dihitung (DECISIONS.md 0006)
   - id: h2
