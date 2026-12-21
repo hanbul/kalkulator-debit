@@ -5,8 +5,12 @@
   'use strict';
 
   var G = 9.81;                    // gravitasi (m/s^2)
-  // batas transisi orifis/non-orifis a/h1 sebagai fungsi S = h2/h1 (Alminagorta & Merkley 2009)
-  function gateLimit(S) { return -1.124 * Math.pow(S, 3) + 3.330 * Math.pow(S, 2) - 2.717 * S + 1.506; }
+  // batas transisi orifis/non-orifis a/h1 sebagai fungsi S = h2/h1 (Alminagorta & Merkley 2009),
+  // dibatasi 0,83–1 sesuai rentang literatur
+  function gateLimit(S) {
+    var k = -1.124 * Math.pow(S, 3) + 3.330 * Math.pow(S, 2) - 2.717 * S + 1.506;
+    return Math.min(1, Math.max(0.83, k));
+  }
   var MIN_TAILWATER_RATIO = 0.01;  // bila h2<=0, pakai 1% dari h1 agar free-flow bisa dihitung
 
   function parseLocaleFloat(v) {
