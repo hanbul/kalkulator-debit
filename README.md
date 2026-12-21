@@ -1,0 +1,53 @@
+# Kalkulator Debit
+
+Kalkulator debit untuk jaringan irigasi, dipakai di lapangan lewat ponsel dan
+tetap berfungsi tanpa sinyal (offline). Rumus setiap metode bersumber dari
+literatur/standar dan ditulis sebagai file YAML, sehingga metode baru dapat
+ditambahkan tanpa mengubah kode.
+
+Discharge calculator for irrigation field engineers. Works offline; each
+calculation method is a YAML file based on published literature/standards.
+
+## Metode yang tersedia
+
+| Metode | File | Sumber |
+|---|---|---|
+| Pintu sorong (aliran bebas & tenggelam) | `methods/pintu-sorong.yaml` | lihat kolom `reference` |
+| Ambang lebar persegi | `methods/ambang-lebar.yaml` | SNI 8137:2015, ISO 3846:2008 |
+| Debit umum Q = C·(h1−h0)^a | `methods/debit-umum.yaml` | kalibrasi lokasi |
+
+## Fitur
+
+- Hitung debit dari tinggi muka air dan dimensi bangunan
+- Simpan parameter lokasi (dimensi tidak perlu diketik ulang)
+- Catat pengukuran dan unduh sebagai CSV (format Excel Indonesia)
+- Pasang sebagai aplikasi (PWA), bekerja offline
+
+## Menjalankan
+
+Tidak perlu build. Buka `index.html` lewat server statis apa pun (service
+worker butuh `http://localhost` atau HTTPS), misalnya di Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File serve.ps1
+```
+
+lalu buka http://127.0.0.1:5500/
+
+## Uji
+
+Buka di browser: `test/engine.test.html` dan `test/pintu-sorong.test.html`.
+
+## Menambah metode
+
+Salin salah satu file di `methods/`, ubah variabel dan langkah hitungnya, lalu
+daftarkan di `methods/index.yaml`. Format langkah hitung dijelaskan di kepala
+`shared/engine.js`. Setiap metode wajib mengisi `reference`.
+
+## Lisensi
+
+- Kode: MIT (`LICENSE`)
+- File metode (`methods/*.yaml`): CC BY 4.0 (`methods/LICENSE.md`)
+
+Hasil perhitungan adalah alat bantu; pengguna bertanggung jawab memeriksa
+kesesuaian metode dengan kondisi bangunan di lapangan.

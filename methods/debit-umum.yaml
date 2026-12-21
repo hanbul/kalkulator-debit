@@ -10,7 +10,7 @@ description: >
   bangunan yang bersangkutan (contoh: ambang tajam persegi a = 1,5;
   V-notch a = 2,5). h0 adalah bacaan datum papan duga; isi 0 bila papan
   duga sudah berskala nol pada mercu.
-reference: ""
+reference: "Persamaan pangkat umum (rating curve). Tidak bersumber dari satu literatur: C, a, dan h0 diisi dari kalibrasi lokasi atau literatur bangunan yang bersangkutan."
 
 messages:
   nan: "Semua input harus berupa angka yang valid."

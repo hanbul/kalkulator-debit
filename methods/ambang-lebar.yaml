@@ -11,7 +11,7 @@ description: >
   Q = 1,705·b·C·h1^1,5; koefisien C diinterpolasi dari tabel h1/p × h1/L
   (digitalisasi nomogram). Pada aliran tenggelam (h2/h1 di atas batas
   modular S) debit dikalikan faktor reduksi f, hanya untuk 2,8 ≤ L/p ≤ 3,2.
-reference: ""
+reference: "SNI 8137:2015 dan ISO 3846:2008 (Tabel C = digitalisasi nomogram; persamaan S = regresi nomogram batas modular)"
 
 messages:
   nan: "Semua input harus berupa angka yang valid."
