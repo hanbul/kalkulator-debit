@@ -150,6 +150,15 @@
     .log-table small { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
     .log-table tbody tr { cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .log-table tbody tr:active { background: #e8eaf6; }
+    .chart { background: var(--white); padding: 10px 12px; border-bottom: 1px solid #ddd; }
+    .chart svg { display: block; width: 100%; height: auto; }
+    .chart text { font-size: 12px; fill: var(--muted); }
+    .chart .grid { stroke: #ddd; }
+    .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+    .chart .dot { fill: var(--accent); stroke: var(--white); }
+    .chart .warn { fill: #b45f00; stroke: var(--white); }
+    .chart .picked { fill: none; stroke: var(--text); stroke-width: 2; }
+    .chart-text { font-size: 14px; line-height: 1.4; margin-top: 4px; }
     .menu-list .static-row { overflow-wrap: break-word; }
     .menu-list .static-row b { white-space: normal; text-align: right; }
     .warn-text, .card small.warn-text, .log-table small.warn-text { color: #6b4700; }
@@ -701,6 +710,9 @@
           // dibuka dari layar bangunan: kembali ke sana
           var origin = new URLSearchParams(location.search).get('dari');
           $('backBtn').href = origin ? '?building=' + encodeURIComponent(origin) : '?data=1';
+          // dibuka dari layar ukur: kembali ke lokasi itu
+          var measured = new URLSearchParams(location.search).get('ukur');
+          if (measured && locs[measured]) $('backBtn').href = calcUrl(locs, measured);
           var menu = $('menu');
           menu.hidden = false;
           $('backBtn').hidden = false;
@@ -733,10 +745,26 @@
             return select;
           }
           var byMethod = filter('metode', 'Cara pengukuran', 'Semua cara', rows.map(function (r) { return r.m; }), methodName);
-          var byPlace = filter('lokasi', 'Bangunan', 'Semua bangunan', rows.map(buildingOf), function (n) { return n || 'Tanpa lokasi (hitung cepat)'; });
+          // bangunan yang diminta tetap bisa dipilih walau belum punya catatan
+          var groups = buildings(locs), wanted = (asked.get('lokasi') || '').slice(1);
+          var byPlace = filter('lokasi', 'Bangunan', 'Semua bangunan', rows.map(buildingOf).concat(groups[wanted] ? wanted : []), function (n) { return n || 'Tanpa lokasi (hitung cepat)'; });
+          var byTime = filter('waktu', 'Waktu', 'Semua waktu', ['30', '365'], function (n) { return n === '30' ? '30 hari terakhir' : '365 hari terakhir'; });
+          var bySub = filter('sub', 'Sub-lokasi', 'Semua sub-lokasi', pointsOf(wanted), pointName);
+          byPlace.addEventListener('change', function () {
+            while (bySub.options.length > 1) bySub.remove(1);
+            pointsOf(byPlace.value.slice(1)).forEach(function (n) { bySub.add(new Option(pointName(n), '=' + n)); });
+            apply(PAGE);
+          });
+          function pointName(n) { return locs[n] ? subLabel(locs[n]) : n + ' (dihapus)'; }
+          // titik ukur satu bangunan, termasuk lokasi terhapus yang catatannya masih ada
+          function pointsOf(base) {
+            return (groups[base] || []).concat(rows.filter(function (r) { return buildingOf(r) === base; }).map(function (r) { return r.loc; }))
+              .filter(function (n, i, a) { return a.indexOf(n) === i; });
+          }
 
           filters.appendChild(el('div', 'empty', 'Tekan lama satu baris: detail, ubah, hapus'));
           var scroller = menu.appendChild(el('div', 'log-scroll'));
+          var chart = scroller.appendChild(el('div', 'chart'));
           var table = scroller.appendChild(el('table', 'log-table'));
           var head = table.createTHead().insertRow();
           ['Waktu', 'Lokasi', 'Debit (l/s)', 'Deskripsi'].forEach(function (t) { head.appendChild(el('th', '', t)); });
@@ -765,16 +793,28 @@
           function apply(upTo) {
             body.textContent = '';
             shown = 0;
+            var since = byTime.value ? Date.now() - byTime.value.slice(1) * 24 * 60 * 60 * 1000 : null;
             chosen = rows.filter(function (r) {
-              return (!byMethod.value || byMethod.value === '=' + r.m) && (!byPlace.value || byPlace.value === '=' + buildingOf(r));
+              return (!byMethod.value || byMethod.value === '=' + r.m) && (!byPlace.value || byPlace.value === '=' + buildingOf(r)) &&
+                (!bySub.value || bySub.value === '=' + r.loc) && (since === null || +new Date(r.t) >= since);
             });
+            // grafik hanya untuk satu titik ukur
+            var many = pointsOf(byPlace.value.slice(1)).length > 1;
+            bySub.hidden = !many;
+            chart.textContent = '';
+            chart.hidden = byPlace.value.length < 2 || !chosen.length;
+            if (many && !bySub.value) chart.appendChild(el('div', 'empty', 'Pilih satu sub-lokasi untuk melihat grafik debit.'));
+            else if (!chart.hidden) drawChart(chart, chosen);
             table.hidden = !chosen.length;
             none.hidden = !!chosen.length;
             setTitle('Catatan pengukuran', chosen.length === rows.length ? rows.length + ' catatan' : chosen.length + ' dari ' + rows.length + ' catatan');
             var query = '?log=1';
             if (byMethod.value) query += '&metode=' + encodeURIComponent(byMethod.value);
             if (byPlace.value) query += '&lokasi=' + encodeURIComponent(byPlace.value);
+            if (byTime.value) query += '&waktu=' + encodeURIComponent(byTime.value);
+            if (bySub.value) query += '&sub=' + encodeURIComponent(bySub.value);
             if (origin) query += '&dari=' + encodeURIComponent(origin);
+            if (measured) query += '&ukur=' + encodeURIComponent(measured);
             history.replaceState(null, '', query);
             fill(upTo);
           }
@@ -816,6 +856,69 @@
             openDialog(dialog);
           }
           apply(PAGE);
+        });
+      }
+
+      // grafik debit (l/s) terhadap waktu untuk satu titik ukur; rows: terbaru dulu
+      function drawChart(box, rows) {
+        var W = 360, H = 170, LEFT = 44, RIGHT = 348, TOP = 12, BOTTOM = 146;
+        rows = rows.filter(function (r) { return typeof r.ls === 'number'; }).reverse();
+        if (!rows.length) return;
+        var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+        function draw(tag, attrs, text) {
+          var e = document.createElementNS(NS, tag);
+          Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+          if (text) e.textContent = text;
+          return svg.appendChild(e);
+        }
+        svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', 'Grafik debit terhadap waktu, ' + rows.length + ' catatan. Angkanya ada di tabel.');
+
+        // skala tegak mulai dari 0, dengan jarak garis 1, 2, atau 5 (kali 10, 100, ...)
+        var max = Math.max.apply(null, rows.map(function (r) { return r.ls; })) || 1;
+        var ten = Math.pow(10, Math.floor(Math.log10(max / 3)));
+        var step = [1, 2, 5, 10].map(function (n) { return n * ten; }).filter(function (s) { return max / s <= 4; })[0];
+        var top = Math.ceil(max / step) * step;
+        function yOf(ls) { return BOTTOM - Math.max(ls, 0) / top * (BOTTOM - TOP); }
+        for (var i = 0; i * step <= top * 1.001; i++) {
+          draw('line', { x1: LEFT, x2: RIGHT, y1: yOf(i * step), y2: yOf(i * step), class: 'grid' });
+          draw('text', { x: LEFT - 6, y: yOf(i * step) + 4, 'text-anchor': 'end' }, showNum(+(i * step).toPrecision(6)));
+        }
+
+        // jarak mendatar sesuai waktu sebenarnya
+        var first = +new Date(rows[0].t), last = +new Date(rows[rows.length - 1].t);
+        var points = rows.map(function (r) {
+          return { r: r, x: last > first ? LEFT + 8 + (new Date(r.t) - first) / (last - first) * (RIGHT - LEFT - 16) : (LEFT + RIGHT) / 2, y: yOf(r.ls) };
+        });
+        var sameDay = KDFiles.localDay(new Date(first)) === KDFiles.localDay(new Date(last));
+        function edge(t) {
+          return sameDay ? when(t) : new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+        }
+        if (last > first) {
+          draw('text', { x: LEFT, y: H - 6 }, edge(first));
+          draw('text', { x: RIGHT, y: H - 6, 'text-anchor': 'end' }, edge(last));
+        } else draw('text', { x: (LEFT + RIGHT) / 2, y: H - 6, 'text-anchor': 'middle' }, edge(first));
+
+        draw('polyline', { points: points.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' '), class: 'line' });
+        function hasWarning(r) { return r.warn.length || r.recalc !== undefined; }
+        points.forEach(function (p) {
+          if (hasWarning(p.r)) draw('path', { d: 'M' + p.x + ' ' + (p.y - 6) + 'l6 11h-12z', class: 'warn' });
+          else if (points.length <= 60) draw('circle', { cx: p.x, cy: p.y, r: 4, class: 'dot' }); // lebih banyak: titik saling menutupi
+        });
+
+        box.appendChild(svg);
+        var text = box.appendChild(el('div', 'chart-text', 'Debit dalam l/s. Ketuk titik untuk melihat angkanya.'));
+        if (rows.some(hasWarning)) box.appendChild(el('div', 'chart-text warn-text', '▲ Ada peringatan'));
+        var ring = draw('circle', { r: 8, class: 'picked', visibility: 'hidden' });
+        svg.addEventListener('click', function (e) {
+          var area = svg.getBoundingClientRect(), x = (e.clientX - area.left) / area.width * W, y = (e.clientY - area.top) / area.height * H;
+          function far(p) { return Math.pow(p.x - x, 2) + Math.pow(p.y - y, 2); }
+          var p = points.reduce(function (a, b) { return far(b) < far(a) ? b : a; });
+          ring.setAttribute('cx', p.x);
+          ring.setAttribute('cy', p.y);
+          ring.setAttribute('visibility', 'visible');
+          text.textContent = new Date(p.r.t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) + ': ' + showNum(round(p.r.ls, 2)) + ' l/s';
         });
       }
 
@@ -1355,6 +1458,9 @@
         // menu sesuai layar: lokasi ini / hitung cepat
         $('menuTitle').textContent = locName || method.name;
         if (locName) {
+          $('menuBody').appendChild(button('action secondary', 'Riwayat lokasi ini', function () {
+            location.href = '?log=1&lokasi=' + encodeURIComponent('=' + base) + (points.length > 1 ? '&sub=' + encodeURIComponent('=' + locName) : '') + '&ukur=' + encodeURIComponent(locName);
+          }));
           $('menuBody').appendChild(button('action secondary', 'Ubah lokasi ini', function () {
             location.href = '?edit=' + encodeURIComponent(locName);
           }));
@@ -1583,8 +1689,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.16',
+        version: 'v3.17',
         notes: [
+          'Riwayat per lokasi: grafik debit terhadap waktu di atas tabel catatan, dibuka dari menu ⋮ di layar ukur. Catatan bisa disaring per sub-lokasi dan waktu',
           'Satuan bisa dipilih per lokasi lewat Ubah lokasi: cm atau m, l/s atau m³/s. Catatan, Excel, dan CSV tetap cm dan l/s',
           'Tampilan baru: tab Lokasi, Hitung cepat, dan Data di bawah layar, dengan pencarian lokasi dan ikon',
           'Satu bangunan bisa punya beberapa sub-lokasi (ka, ki, tg, dan lainnya), ditambah lewat Ubah lokasi. Debit tiap sub-lokasi dan jumlahnya terlihat bersama',
