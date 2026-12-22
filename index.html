@@ -164,6 +164,9 @@
     .warn-text, .card small.warn-text, .log-table small.warn-text { color: #6b4700; }
     .date-row { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; }
     .check-row { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 17px; }
+    /* tawaran bacaan hulu bersama, di bawah nama isiannya */
+    .offer { display: block; min-height: 44px; margin-top: 4px; padding: 4px 10px; border: 1.5px solid var(--accent); border-radius: 8px; background: #e8eaf6; color: var(--accent); font-size: 16px; line-height: 1.2; text-align: left; cursor: pointer; }
+    .offer small { display: block; font-size: 14px; }
     .check-row input { width: 24px; height: 24px; flex: 0 0 auto; }
     .home-extra { padding: 0 16px 24px; }
 
@@ -1388,6 +1391,7 @@
               a.addEventListener('click', function (e) { e.preventDefault(); });
               setTimeout(function () { strip.scrollLeft = a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2; }, 0);
             });
+            drawOffer(lasts);
           }).catch(function () { /* hanya pelengkap: layar ukur tetap jalan */ });
         }
         if (!loc) $('backBtn').href = '?tab=hitung';
@@ -1405,28 +1409,36 @@
           var input = inputs[v.id] = numberInput('var-' + v.id, '');
           var old = previous && previous.in[v.id];
           form.appendChild(row(v, input, old !== undefined && old !== null && old !== '' ? 'terakhir ' + shown(v, old) : '', unitOf(v)));
-          if (v.id === 'h1') offerSharedH1(v, input);
         });
-        // bacaan hulu sub-lokasi lain, hanya ditawarkan: petugas yang mengetuk untuk memakainya
+        // bacaan hulu terakhir di bangunan ini, hanya ditawarkan: petugas yang mengetuk untuk memakainya.
+        // Tidak ada tawaran bila yang terakhir justru dari sub-lokasi ini sendiri.
         var offer = null;
-        function offerSharedH1(v, input) {
-          if (points.length < 2 || !points.some(function (n) { return locs[n].sharedH1; })) return;
-          var spot = form.appendChild(el('div'));
-          spot.hidden = true;
-          lastOf(points.filter(function (n) { return n !== locName; })).then(function (lasts) {
-            var from = Object.keys(lasts).map(function (n) { return lasts[n]; })
-              .filter(function (r) { return r.in.h1 && Date.now() - new Date(r.t) <= settings.gap * 60 * 1000; })
-              .sort(function (a, b) { return a.t < b.t ? 1 : -1; })[0];
-            if (!from) return;
+        function drawOffer(lasts) {
+          if (offer) offer.remove();
+          offer = null;
+          var v = dynamicVars.filter(function (d) { return d.id === 'h1'; })[0];
+          var from = points.map(function (n) { return lasts[n]; }).filter(function (r) { return r && r.in.h1; })
+            .sort(function (a, b) { return a.t < b.t ? 1 : -1; })[0];
+          if (v && from && from.loc !== locName && points.some(function (n) { return locs[n].sharedH1; }) &&
+              Date.now() - new Date(from.t) <= settings.gap * 60 * 1000) {
             var minutes = Math.max(0, Math.round((Date.now() - new Date(from.t)) / 60000)), value = shown(v, from.in.h1);
-            spot.appendChild(button('action secondary', 'Pakai hulu ' + value + ' ' + unitOf(v) + ' dari ' + subLabel(locs[from.loc]) + ' (' + (minutes ? minutes + ' menit lalu' : 'baru saja') + ')', function () {
-              input.value = value;
-              input.dispatchEvent(new Event('input'));
-            }));
-            offer = spot;
-            offer.hidden = input.value !== '';
-          }).catch(function () { /* hanya pelengkap: layar ukur tetap jalan */ });
+            offer = button('offer', 'Pakai ' + value + ' dari ' + subLabel(locs[from.loc]), function () {
+              inputs.h1.value = value;
+              inputs.h1.dispatchEvent(new Event('input'));
+            });
+            offer.appendChild(el('small', '', minutes ? minutes + ' menit lalu' : 'baru saja'));
+            inputs.h1.parentNode.querySelector('.label').appendChild(offer);
+          }
+          showOffer();
         }
+        // tawaran menggantikan tulisan "terakhir ..." selama isian hulu kosong
+        function showOffer() {
+          var hint = inputs.h1 && inputs.h1.parentNode.querySelector('.hint');
+          if (offer) offer.hidden = inputs.h1.value !== '';
+          if (hint) hint.hidden = !!offer && !offer.hidden;
+        }
+        // layar dibuka lagi setelah ponsel terkunci: umur bacaan dihitung ulang
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) drawSiblings(); });
         if (staticVars.length) {
           form.appendChild(el('div', 'section-label', locName ? 'Dimensi lokasi (ubah lewat menu ⋮)' : 'Dimensi'));
           var zeros = KDFiles.gaugeVars(method).filter(function (z) { return locName && parseFloat(savedStatic[z.id]); });
@@ -1510,7 +1522,7 @@
                 : { text: typeof res.flowType === 'string' ? res.flowType : 'Siap dicatat', kind: '' };
             }
           }
-          if (offer) offer.hidden = inputs.h1.value !== '';
+          showOffer();
           notify(message.text, message.kind);
           $('resultValue').textContent = current ? showNum(round(res[main.value], main.decimals !== undefined ? main.decimals : 2)) : '----';
           noteLines.textContent = '';
@@ -1847,8 +1859,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.30',
+        version: 'v3.31',
         notes: [
+          'Bacaan hulu bersama ditawarkan lewat tombol kecil di isian hulu, dan hanya bila bacaan terakhir di bangunan itu dari sub-lokasi lain',
           'Menu ⋮ selalu di kanan atas: di layar Lokasi (termasuk Setelan) dan di layar bangunan (lihat catatan, tambah sub-lokasi, peilschaal hulu bersama)',
           'Sub-lokasi bisa langsung diisi saat menambah lokasi, beberapa kode sekaligus dipisah koma',
           'Nama pengamat bisa diisi di Setelan dan ikut di setiap catatan baru, Excel, CSV, dan cadangan',
