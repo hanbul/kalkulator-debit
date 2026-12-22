@@ -1019,7 +1019,7 @@
             if (v === method.variables.static[0]) form.appendChild(el('div', 'section-label', 'Dimensi (hanya untuk catatan ini)'));
             var old = r.in[v.id];
             inputs[v.id] = numberInput('rec-' + v.id, old === undefined || old === '' ? v.default : old);
-            if (/_nol$/.test(v.id)) inputs[v.id].inputMode = 'text';
+            if (/_nol$|^h0$/.test(v.id)) inputs[v.id].inputMode = 'text';
             form.appendChild(row(v, inputs[v.id]));
           });
           chainEnter(vars.map(function (v) { return inputs[v.id]; }));
@@ -1374,7 +1374,8 @@
         if (staticVars.length) {
           form.appendChild(el('div', 'section-label', locName ? 'Dimensi lokasi (ubah lewat menu ⋮)' : 'Dimensi'));
           var zeros = KDFiles.gaugeVars(method).filter(function (z) { return locName && parseFloat(savedStatic[z.id]); });
-          staticVars.concat(zeros).forEach(function (v) {
+          // di lokasi: urutannya sama dengan layar Ubah lokasi
+          (locName ? KDFiles.locationVars(method).filter(function (v) { return staticVars.concat(zeros).indexOf(v) >= 0; }) : staticVars).forEach(function (v) {
             if (locName) {
               var value = savedStatic[v.id];
               var line = el('div', 'static-row');
@@ -1681,18 +1682,19 @@
             inputs = {};
             var start = existing ? existing.values || {} : (from === id ? storageGet('kd-static-' + id) || {} : {});
             var vars = KDFiles.locationVars(m);
-            var zeros = KDFiles.gaugeVars(m);
+            var zeros = KDFiles.gaugeVars(m), h0 = vars.filter(function (v) { return v.id === 'h0'; })[0];
             vars.forEach(function (v) {
-              if (v === zeros[0]) {
+              if (v === (h0 || zeros[0])) {
                 fields.appendChild(el('div', 'section-label', 'Koreksi peilschaal'));
                 fields.appendChild(el('div', 'empty', 'Titik nol: angka yang terbaca saat tinggi air sebenarnya 0. Kemiringan: perbandingan tegak : mendatar, tanpa satuan. Contoh lereng 1 : 1,5, isi 1,5. Isi 0 bila peilschaal tegak.'));
+                if (h0) fields.appendChild(el('div', 'notif warn', 'Isi kemiringan hanya bila C dikalibrasi terhadap tinggi air tegak. Bila C dikalibrasi langsung dari bacaan peilschaal miring, isi 0. Kalau tidak, debit jadi terlalu kecil.'));
               }
               if (v === KDFiles.rangeVars[0]) {
                 fields.appendChild(el('div', 'section-label', 'Batas wajar bacaan tinggi air'));
                 fields.appendChild(el('div', 'empty', 'Bacaan di luar batas ini diberi peringatan, tetapi tetap bisa dicatat.'));
               }
               inputs[v.id] = numberInput('loc-' + v.id, KDFiles.convert(start[v.id] !== undefined ? start[v.id] : v.default, 'cm', unitOf(v)));
-              if (/_nol$/.test(v.id)) inputs[v.id].inputMode = 'text'; // papan angka iPhone tidak punya tanda minus
+              if (/_nol$|^h0$/.test(v.id)) inputs[v.id].inputMode = 'text'; // papan angka iPhone tidak punya tanda minus
               unitCells[v.id] = fields.appendChild(row(v, inputs[v.id], '', unitOf(v))).querySelector('.unit');
             });
             chainEnter(vars.map(function (v) { return inputs[v.id]; }));
@@ -1793,8 +1795,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.25',
+        version: 'v3.26',
         notes: [
+          'Debit Umum: koreksi peilschaal miring, dan titik nol (h0) kini di bagian Koreksi peilschaal seperti metode lain',
           'Peilschaal hulu bisa dipakai bersama dalam satu bangunan (atur lewat Ubah lokasi): bacaan hulu yang baru dicatat ditawarkan di sub-lokasi lain',
           'Isian kemiringan peilschaal lebih jelas: perbandingan 1 : angka, tanpa satuan',
           'Urutan lokasi bisa dibalik: ketuk lagi pilihan urutan yang sedang dipakai',

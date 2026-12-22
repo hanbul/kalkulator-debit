@@ -9,8 +9,11 @@ description: >
   Persamaan pelimpah umum Q = C·h^a dengan h = (h1 − h0) dalam meter dan
   Q dalam m³/s. C dan a diambil dari kalibrasi atau literatur untuk
   bangunan yang bersangkutan (contoh: ambang tajam persegi a = 1,5;
-  V-notch a = 2,5). h0 adalah bacaan datum papan duga; isi 0 bila papan
-  duga sudah berskala nol pada mercu.
+  V-notch a = 2,5). h0 adalah titik nol peilschaal: angka yang terbaca
+  saat tinggi air sebenarnya 0; isi 0 bila peilschaal sudah nol pada mercu.
+  Untuk peilschaal miring di sebuah lokasi, h = (h1 − h0) ÷ √(1 + m²)
+  dengan lereng 1 : m (tegak : mendatar). Pakai koreksi ini hanya bila C
+  dikalibrasi terhadap tinggi air tegak.
 reference: "Persamaan pangkat umum (rating curve). Tidak bersumber dari satu literatur: C, a, dan h0 diisi dari kalibrasi lokasi atau literatur bangunan yang bersangkutan."
 
 messages:
@@ -20,7 +23,7 @@ variables:
   dynamic:
     - { id: h1, label: "Bacaan tinggi air", unit: cm, divide: 100 }
   static:
-    - { id: h0, label: "Bacaan datum (h0)",  unit: cm, divide: 100, default: 0 }
+    - { id: h0, label: "Titik nol peilschaal (h0)",  unit: cm, divide: 100, default: 0 }
     - { id: C,  label: "Koefisien C",        unit: "", default: 1 }
     - { id: a,  label: "Eksponen a",         unit: "", default: 1.5 }
 

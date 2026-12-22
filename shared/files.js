@@ -28,12 +28,20 @@
     { id: 'h2_nol', label: 'Titik nol peilschaal hilir', unit: 'cm', default: '0' },
     { id: 'h2_miring', label: 'Kemiringan peilschaal hilir, 1 :', unit: '', default: '0' }
   ];
-  // hanya untuk h1/h2 yang dibaca; metode dengan h0 sudah punya koreksi sendiri di rumusnya
+  // metode dengan h0: titik nolnya h0 itu sendiri (dikurangkan di rumusnya), jadi hanya kemiringan yang ditambah
+  var SLOPE = [{ id: 'h1_miring', label: 'Kemiringan peilschaal, 1 :', unit: '', default: '0' }];
+  function isZero(v) { return v.id === 'h0'; }
+  // hanya untuk h1/h2 yang dibaca
   function gaugeVars(method) {
-    if (!method || method.variables.static.some(function (v) { return v.id === 'h0'; })) return [];
+    if (!method) return [];
+    if (method.variables.static.some(isZero)) return SLOPE;
     return GAUGE.filter(function (z) { return method.variables.dynamic.some(function (v) { return v.id === z.id.slice(0, 2); }); });
   }
-  function locationVars(method) { return method.variables.static.concat(gaugeVars(method), RANGE); }
+  // dimensi, lalu koreksi peilschaal (termasuk h0), lalu batas wajar
+  function locationVars(method) {
+    var fixed = method.variables.static;
+    return fixed.filter(function (v) { return !isZero(v); }).concat(fixed.filter(isZero), gaugeVars(method), RANGE);
+  }
   // semua parameter yang mungkin tersimpan, untuk nama dan satuannya
   function allVars(method) { return methodVars(method).concat(GAUGE, RANGE); }
 
@@ -68,13 +76,15 @@
   // Bacaan disimpan apa adanya; yang masuk rumus = (bacaan − titik nol) ÷ √(1 + m²),
   // karena peilschaal miring menunjukkan panjang di sepanjang lereng.
   // Hilir di bawah titik nol dianggap 0 (tidak menahan aliran).
+  // Metode dengan h0 mengurangkan h0 sendiri, jadi h0 ditambahkan kembali: h = (h1 − h0) ÷ √(1 + m²).
   function corrected(values) {
     var o = {};
     Object.keys(values).forEach(function (id) { o[id] = values[id]; });
     ['h1', 'h2'].forEach(function (id) {
       var zero = parseFloat(values[id + '_nol']) || 0, m = parseFloat(values[id + '_miring']) || 0, n = parseFloat(values[id]);
       if ((!zero && !m) || isNaN(n)) return;
-      n = Math.round((n - zero) / Math.sqrt(1 + m * m) * 1e6) / 1e6; // buang sisa pembulatan komputer
+      var h0 = parseFloat(values.h0) || 0;
+      n = Math.round((h0 + (n - zero - h0) / Math.sqrt(1 + m * m)) * 1e6) / 1e6; // buang sisa pembulatan komputer
       o[id] = String(id === 'h2' ? Math.max(0, n) : n);
     });
     return o;
@@ -87,7 +97,8 @@
     var list = ['h1', 'h2'].filter(function (id) {
       return values[id] !== undefined && (parseFloat(values[id + '_nol']) || parseFloat(values[id + '_miring']));
     }).map(function (id) {
-      return (id === 'h1' ? 'hulu ' : 'hilir ') + String(convert(Math.round(real[id] * 100) / 100, 'cm', unit)).replace('.', ',') + ' ' + unit;
+      var name = values.h0 !== undefined ? 'tinggi air ' : id === 'h1' ? 'hulu ' : 'hilir ';
+      return name + String(convert(Math.round((real[id] - (parseFloat(values.h0) || 0)) * 100) / 100, 'cm', unit)).replace('.', ',') + ' ' + unit;
     });
     return list.length ? 'Setelah koreksi peilschaal: ' + list.join(', ') : '';
   }
@@ -516,7 +527,7 @@
         else values[v.id] = value;
       });
       Object.keys(vars).forEach(function (key) {
-        if (!error && values[vars[key].id] === undefined && GAUGE.concat(RANGE).indexOf(vars[key]) < 0) error = key + ' belum diisi';
+        if (!error && values[vars[key].id] === undefined && withDefaults({})[vars[key].id] === undefined) error = key + ' belum diisi';
       });
       var problem = error ? null : staticProblem(m, values);
       if (problem) error = problem.message;

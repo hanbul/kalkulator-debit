@@ -268,7 +268,7 @@
       const weir = { h1: '50', h2: '10', b: '200', p: '50', L: '150' };
       eq('titik nol: ambang lebar', q('ambang-lebar', { ...weir, h1: '45', h1_nol: '-5' }), q('ambang-lebar', weir));
       eq('titik nol: teks', [F.gaugeText(zeroIn), F.gaugeText(plainIn)], ['Setelah koreksi peilschaal: hulu 100 cm, hilir 40 cm', '']);
-      eq('titik nol: isian per metode', ['pintu-sorong', 'ambang-lebar', 'debit-umum'].map(id => F.gaugeVars(methods[id]).length), [4, 4, 0]);
+      eq('titik nol: isian per metode', ['pintu-sorong', 'ambang-lebar', 'debit-umum'].map(id => F.gaugeVars(methods[id]).length), [4, 4, 1]);
       eq('titik nol: hanya dicatat bila bukan 0', F.addGauge(gate, { h1_nol: '0', h2_nol: '2' }, { h1: '9' }), { h1: '9', h2_nol: '2' });
       const zeroRow = rec({ in: zeroIn });
       log(F.logCsv([zeroRow], methods, {}).includes('h1_cm=105.3|h2_cm=37|a_cm=30|b_cm=150|cc=0.61|h1_nol_cm=5.3|h2_nol_cm=-3'), 'titik nol: bacaan asli dan koreksi di CSV');
@@ -284,6 +284,13 @@
       const near = (name, a, b) => log(Math.abs(a - b) < 1e-4, name + ' ' + a);
       near('miring: titik nol dan lereng, hulu dan hilir', q('pintu-sorong', { ...plainIn, h1: '185.2775638', h1_nol: '5', h1_miring: '1.5', h2: '56.5685425', h2_miring: '1' }), q('pintu-sorong', plainIn));
       // sub-lokasi di berkas
+      // debit umum: h = (h1 - h0) / akar(1 + m^2); bacaan 50, h0 5, lereng 1:1,5 -> 24,96 cm
+      const umumIn = { h1: '50', h0: '5', C: '2', a: '1.5' };
+      near('miring: debit umum dengan h0', q('debit-umum', { ...umumIn, h1_miring: '1.5' }), 2 * Math.pow(0.45 / Math.sqrt(3.25), 1.5) * 1000);
+      near('miring: debit umum tegak tidak berubah', q('debit-umum', { ...umumIn, h1_miring: '0' }), 2 * Math.pow(0.45, 1.5) * 1000);
+      eq('miring: teks debit umum', F.gaugeText({ ...umumIn, h1_miring: '1.5' }), 'Setelah koreksi peilschaal: tinggi air 24,96 cm');
+      eq('miring: CSV lokasi debit umum', F.readLocations(enc(H + 'A;debit-umum;h0_cm=5|C=2|a=1.5|h1_miring=1.5'), methods)[0].values, { h0: '5', C: '2', a: '1.5', h1_miring: '1.5' });
+      eq('miring: CSV debit umum lama tetap diterima', F.readLocations(enc(H + 'A;debit-umum;h0_cm=5|C=2|a=1.5'), methods)[0].values, { h0: '5', C: '2', a: '1.5' });
       const subLocs = { 'BMK1 ka': { method: 'pintu-sorong', values: { b: '150', cc: '0.61' }, sub: 'ka' }, BMK1: { method: 'debit-umum', values: { h0: '0', C: '2', a: '1.5' } } };
       const subCsv = F.locationsCsv(subLocs, methods);
       log(subCsv.includes('\r\nBMK1;ka;pintu-sorong@1.0;') && subCsv.includes('\r\nBMK1;;debit-umum@1.0;'), 'sub: kolom di CSV lokasi');
