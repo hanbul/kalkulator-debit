@@ -105,10 +105,20 @@
     .card { display: block; background: var(--white); border-radius: 10px; padding: 14px 16px; min-height: 52px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
     .card small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
     .empty { color: var(--muted); font-size: 15px; line-height: 1.4; }
-    .log-table { width: 100%; border-collapse: collapse; background: var(--white); border-radius: 10px; box-shadow: var(--shadow); font-size: 16px; }
-    .log-table th, .log-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
-    .log-table th { font-size: 14px; color: var(--muted); }
-    .log-table th:first-child { width: 124px; }
+    /* layar catatan: saringan dan judul kolom tetap, hanya baris yang bergulir */
+    .menu.log-screen { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0; padding: 0; }
+    .log-filters { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px 8px; }
+    .log-filters .field { font-size: 16px; padding: 0 6px; min-width: 0; }
+    .log-filters .empty { grid-column: 1 / -1; font-size: 14px; }
+    .log-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+    .log-scroll > .empty, .log-scroll > .action { margin: 12px; width: calc(100% - 24px); }
+    .log-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; background: var(--white); font-size: 15px; }
+    .log-table th, .log-table td { text-align: left; vertical-align: top; padding: 10px 6px; border-bottom: 1px solid #ddd; overflow-wrap: break-word; }
+    .log-table th { position: sticky; top: 0; z-index: 1; background: #e3e5f1; font-size: 14px; }
+    .log-table th:first-child, .log-table td:first-child { padding-left: 12px; width: 80px; white-space: nowrap; }
+    .log-table th:nth-child(2) { width: 25%; }
+    .log-table th:nth-child(3) { width: 92px; }
+    .log-table th:nth-child(3), .log-table td:nth-child(3) { text-align: right; padding-right: 10px; white-space: nowrap; } /* angka tidak boleh terpenggal */
     .log-table small { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
     .log-table tbody tr { cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .log-table tbody tr:active { background: #e8eaf6; }
@@ -486,18 +496,22 @@
         return Promise.all([loadMethods(index), KDStore.measurements()]).then(function (d) {
           var methods = d[0], rows = d[1].reverse(), PAGE = 50;
           setTitle('Catatan pengukuran', rows.length + ' catatan');
-          $('backBtn').hidden = false;
           var menu = $('menu');
           menu.hidden = false;
+          $('backBtn').hidden = false;
           if (!rows.length) return menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
 
           function methodName(id) { return methods[id] ? methods[id].name : id; }
 
+          useFixedLayout();
+          menu.classList.add('log-screen');
+          var filters = menu.appendChild(el('div', 'log-filters'));
+
           // saringan ikut di alamat halaman, jadi tetap sama setelah mengubah catatan
           var asked = new URLSearchParams(location.search);
-          function filter(key, all, values, nameOf) {
+          function filter(key, title, all, values, nameOf) {
             var select = el('select', 'field wide');
-            select.setAttribute('aria-label', all);
+            select.setAttribute('aria-label', title);
             function option(text, value) {
               var o = el('option', '', text);
               o.value = value;
@@ -509,30 +523,32 @@
               .forEach(function (v) { option(nameOf(v), '=' + v); });
             select.value = asked.get(key) || '';
             if (select.selectedIndex < 0) select.value = '';
-            select.addEventListener('change', function () { apply(PAGE); });
-            menu.appendChild(select);
+            select.addEventListener('change', function () { apply(PAGE); scroller.scrollTop = 0; });
+            filters.appendChild(select);
             return select;
           }
-          var byMethod = filter('metode', 'Semua cara pengukuran', rows.map(function (r) { return r.m; }), methodName);
-          var byPlace = filter('lokasi', 'Semua bangunan', rows.map(function (r) { return r.loc; }), function (n) { return n || 'Tanpa lokasi (hitung cepat)'; });
+          var byMethod = filter('metode', 'Cara pengukuran', 'Semua cara', rows.map(function (r) { return r.m; }), methodName);
+          var byPlace = filter('lokasi', 'Bangunan', 'Semua bangunan', rows.map(function (r) { return r.loc; }), function (n) { return n || 'Tanpa lokasi (hitung cepat)'; });
 
-          menu.appendChild(el('div', 'empty', 'Tekan lama satu baris untuk melihat detail, mengubah, atau menghapus.'));
-          var table = menu.appendChild(el('table', 'log-table'));
+          filters.appendChild(el('div', 'empty', 'Tekan lama satu baris: detail, ubah, hapus'));
+          var scroller = menu.appendChild(el('div', 'log-scroll'));
+          var table = scroller.appendChild(el('table', 'log-table'));
           var head = table.createTHead().insertRow();
-          ['Tanggal & waktu', 'Deskripsi'].forEach(function (t) { head.appendChild(el('th', '', t)); });
+          ['Waktu', 'Lokasi', 'Debit (l/s)', 'Deskripsi'].forEach(function (t) { head.appendChild(el('th', '', t)); });
           var body = table.createTBody();
-          var none = menu.appendChild(el('div', 'empty', 'Tidak ada catatan yang cocok dengan saringan ini.'));
-          var more = menu.appendChild(button('action secondary', '', function () { fill(shown + PAGE); }));
+          var none = scroller.appendChild(el('div', 'empty', 'Tidak ada catatan yang cocok dengan saringan ini.'));
+          var more = scroller.appendChild(button('action secondary', '', function () { fill(shown + PAGE); }));
           var shown, chosen;
 
           function fill(upTo) {
             chosen.slice(shown, upTo).forEach(function (r) {
               var tr = body.insertRow(), t = new Date(r.t);
-              var time = tr.insertCell(), text = tr.insertCell();
-              time.appendChild(el('span', '', t.toLocaleDateString('id-ID', { dateStyle: 'medium' })));
+              var time = tr.insertCell();
+              time.appendChild(el('span', '', t.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: '2-digit' })));
               time.appendChild(el('small', '', t.toLocaleTimeString('id-ID', { timeStyle: 'short' })));
-              text.appendChild(el('span', '', (r.loc || 'Tanpa lokasi') + ': ' + showNum(round(r.ls, 2)) + ' l/s'));
-              text.appendChild(el('small', '', methodName(r.m)));
+              tr.appendChild(el('td', '', r.loc || 'Tanpa lokasi'));
+              tr.appendChild(el('td', '', showNum(round(r.ls, 2))));
+              var text = tr.appendChild(el('td', '', methodName(r.m).replace(/^Debit /, '')));
               if (r.warn.length || r.recalc !== undefined) text.appendChild(el('small', 'warn-text', 'Ada peringatan'));
               onLongPress(tr, function () { showRecord(r); });
             });
@@ -1211,7 +1227,7 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.5',
+        version: 'v3.6',
         notes: [
           'Data disimpan di penyimpanan yang lebih aman dan lebih besar; data lama ikut dipindah',
           'Lihat catatan: tabel semua pengukuran, disaring menurut cara pengukuran dan bangunan; tekan lama untuk detail, ubah, atau hapus',
