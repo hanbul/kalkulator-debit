@@ -1,4 +1,4 @@
-const CACHE = 'kalkulator-debit-v3.34';
+const CACHE = 'kalkulator-debit-v3.35';
 const ASSETS = [
   './index.html',
   './debit-pintu-sorong.html',
@@ -19,7 +19,8 @@ const ASSETS = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE).then(cache => cache.addAll(ASSETS))
+    // reload: lewati simpanan HTTP browser (GitHub Pages 10 menit), supaya versi lama dan baru tidak tercampur
+    caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(url => new Request(url, { cache: 'reload' }))))
   );
 });
 
