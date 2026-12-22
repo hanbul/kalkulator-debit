@@ -66,8 +66,15 @@
     checkErr('err_a_gt_gate_limit', {h1:100,h2:58,a:90,b:100,cc:0.6},
       'Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis), rumus debit tidak berlaku.', ['a','h1']);
 
-    // S = 0,1 → k(S) = 1,27 dibatasi 1; a > h1 ditolak
-    checkErr('err_a_gt_h1_low_S', {h1:100,h2:10,a:105,b:100,cc:0.6},
+    // S < 0,58 → batas tetap 0,83
+    [0, 10, 57].forEach(function (h2) {
+      checkErr('err_a_gt_083_S_' + h2, {h1:100,h2:h2,a:83.5,b:100,cc:0.6},
+        'Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis), rumus debit tidak berlaku.', ['a','h1']);
+      checkOk('a_082_S_' + h2, {h1:100,h2:h2,a:82,b:100,cc:0.6}, {warn: h2 === 0});
+    });
+    // S = 0,9 → batas dari regresi, 0,939
+    checkOk('a_093_S_90', {h1:100,h2:90,a:93,b:100,cc:0.6}, {warn:false});
+    checkErr('err_a_095_S_90', {h1:100,h2:90,a:95,b:100,cc:0.6},
       'Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis), rumus debit tidak berlaku.', ['a','h1']);
 
     checkErr('err_h2_gt_h1', {h1:50,h2:60,a:10,b:100,cc:0.6},

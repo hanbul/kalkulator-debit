@@ -6,8 +6,9 @@
 
   var G = 9.81;                    // gravitasi (m/s^2)
   // batas transisi orifis/non-orifis a/h1 sebagai fungsi S = h2/h1 (Alminagorta & Merkley 2009),
-  // dibatasi 0,83–1 sesuai rentang literatur
+  // dibatasi 0,83–1 sesuai rentang literatur; di bawah S = 0,58 tidak ada data uji, dipakai 0,83 (DECISIONS.md 0035)
   function gateLimit(S) {
+    if (S < 0.58) return 0.83;
     var k = -1.124 * Math.pow(S, 3) + 3.330 * Math.pow(S, 2) - 2.717 * S + 1.506;
     return Math.min(1, Math.max(0.83, k));
   }
