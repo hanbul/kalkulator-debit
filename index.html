@@ -104,6 +104,18 @@
     .compact .action { min-height: 48px; }
 
     .menu { padding: 16px; display: grid; gap: 10px; }
+    /* tiga tab utama: isi bergulir, pencarian di atas dan tab di bawah tetap */
+    .wrap.fixed > .menu.tab-screen { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; grid-auto-rows: max-content; }
+    .tabs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--white); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+    .tabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 58px; color: var(--muted); font-size: 14px; text-decoration: none; }
+    .tabs a[aria-current] { color: var(--accent); font-weight: 700; }
+    .compact .tabs { display: none; }
+    .icon { width: 26px; height: 26px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .search-bar { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+    .search-bar .field { -webkit-appearance: none; appearance: none; }
+    .search-bar .action { min-height: 48px; width: auto; padding: 0 16px; }
+    .card.with-icon { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; align-items: center; }
+    .card.with-icon .icon { color: var(--accent); }
     .menu-head { color: var(--muted); font-size: 15px; margin-top: 10px; }
     .card { display: block; background: var(--white); border-radius: 10px; padding: 14px 16px; min-height: 52px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
     .card small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
@@ -190,6 +202,7 @@
       </button>
     </header>
 
+    <div id="searchBar" class="search-bar" hidden></div>
     <div id="menu" class="menu" hidden></div>
     <div id="homeExtra" class="home-extra" hidden><button id="installBtn" class="action secondary" hidden>Pasang aplikasi</button><p id="appVersion" class="empty"></p></div>
 
@@ -208,6 +221,8 @@
       <button id="secondaryBtn" class="action secondary" type="button"></button>
       <button id="primaryBtn" class="action" type="button"></button>
     </div>
+
+    <nav class="tabs" id="tabs" aria-label="Menu utama" hidden></nav>
 
     <dialog id="menuDialog" class="info-dialog" aria-labelledby="menuTitle">
       <div class="dialog-card">
@@ -421,10 +436,62 @@
         return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       }
 
-      // ----- beranda: lokasi, hitung cepat, data
+      // ----- ikon, selalu didampingi tulisan
+      var ICONS = {
+        lokasi: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+        hitung: 'M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01',
+        data: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9',
+        cabang: 'M12 21v-9M12 12V4M9 7l3-3 3 3M12 14L5 8M5 12V8h4M12 14l7-6M15 8h4v4',
+        'pintu-sorong': 'M5 3v18M19 3v18M5 5h14M8 5v8h8V5M7 18c1.5-1.3 3-1.3 5 0s3.5 1.3 5 0',
+        'ambang-lebar': 'M3 20h18M7 20v-7h10v7M3 8c3 0 4 .5 6 .5s5 .5 7 2 3 4.5 5 4.5',
+        'debit-umum': 'M4 4v16h16M6 18c5-1 9-5 12-12'
+      };
+      function icon(name) {
+        var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('class', 'icon');
+        svg.setAttribute('aria-hidden', 'true');
+        path.setAttribute('d', ICONS[name] || ICONS['debit-umum']);
+        svg.appendChild(path);
+        return svg;
+      }
+      function iconCard(name, url) {
+        var a = el('a', 'card with-icon'), body = el('div');
+        a.href = url;
+        a.appendChild(icon(name));
+        a.appendChild(body);
+        $('menu').appendChild(a);
+        return body;
+      }
+
+      // ----- tiga tab utama
+      function useTabs(current) {
+        useFixedLayout();
+        $('backBtn').hidden = true;
+        $('menu').hidden = false;
+        $('menu').classList.add('tab-screen');
+        var bar = $('tabs');
+        bar.hidden = false;
+        [['lokasi', 'Lokasi', './index.html'], ['hitung', 'Hitung cepat', '?tab=hitung'], ['data', 'Data', '?data=1']].forEach(function (t) {
+          var a = bar.appendChild(el('a'));
+          a.href = t[2];
+          a.appendChild(icon(t[0]));
+          a.appendChild(el('span', '', t[1]));
+          if (t[0] === current) a.setAttribute('aria-current', 'page');
+        });
+      }
+      function showQuick(index) {
+        setTitle('Hitung cepat', 'Tanpa lokasi');
+        useTabs('hitung');
+        index.methods.forEach(function (m) {
+          iconCard(m.id, '?m=' + encodeURIComponent(m.id)).appendChild(el('span', '', m.name));
+        });
+      }
+
+      // ----- beranda: daftar bangunan
       function showHome(index) {
-        return Promise.all([KDStore.locations(), KDStore.count(), KDStore.pins()]).then(function (d) {
-          return lastOf(Object.keys(d[0])).then(function (lasts) { renderHome(index, d[0], lasts, d[1], d[2]); });
+        return Promise.all([KDStore.locations(), KDStore.pins()]).then(function (d) {
+          return lastOf(Object.keys(d[0])).then(function (lasts) { renderHome(index, d[0], lasts, d[1]); });
         });
       }
       // pengukuran terakhir per nama lokasi
@@ -466,80 +533,73 @@
           others: Object.keys(groups).filter(function (n) { return pins.indexOf(n) < 0; }).sort(compareNames)
         };
       }
-      function renderHome(index, locs, lasts, total, pins) {
+      function renderHome(index, locs, lasts, pins) {
         setTitle('Kalkulator Debit');
+        useTabs('lokasi');
         var menu = $('menu');
-        menu.hidden = false;
-        $('homeExtra').hidden = false;
 
         function methodName(id) {
           var m = index.methods.filter(function (x) { return x.id === id; })[0];
           return m ? m.name : id;
         }
 
-        var groups = buildings(locs), names = splitNames(groups, pins);
-        if (names.pinned.length) menu.appendChild(el('div', 'menu-head', 'Disematkan'));
-        names.pinned.forEach(addLocation);
-        if (names.others.length || !names.pinned.length) menu.appendChild(el('div', 'menu-head', names.pinned.length ? 'Lokasi lainnya' : 'Lokasi'));
+        var groups = buildings(locs), names = splitNames(groups, pins), cards = [], heads = [];
+        if (names.pinned.length) {
+          heads.push(menu.appendChild(el('div', 'menu-head', 'Disematkan')));
+          names.pinned.forEach(addLocation);
+          if (names.others.length) heads.push(menu.appendChild(el('div', 'menu-head', 'Lokasi lainnya')));
+        }
         if (!Object.keys(locs).length) menu.appendChild(el('div', 'empty', 'Belum ada lokasi. Simpan dimensi bangunan sekali, lalu di lapangan cukup isi bacaan.'));
         names.others.forEach(addLocation);
         function addLocation(base) {
-          var points = groups[base], sum = sumOf(points, lasts), a = menu.appendChild(el('a', 'card'));
+          var points = groups[base], sum = sumOf(points, lasts), many = points.length > 1;
+          var a = iconCard(many ? 'cabang' : locs[points[0]].method, many ? '?building=' + encodeURIComponent(base) : calcUrl(locs, points[0]));
+          cards.push({ card: a.parentNode, text: points.concat(base).join('\n').toLowerCase() });
           var head = a.appendChild(el('div', 'card-row'));
-          head.appendChild(el('span', '', points.length > 1 ? base : points[0]));
+          head.appendChild(el('span', '', many ? base : points[0]));
           if (sum.count && !sum.problem) head.appendChild(el('b', '', showNum(round(sum.total, 2)) + ' l/s'));
-          if (points.length > 1) {
-            a.href = '?building=' + encodeURIComponent(base);
+          if (many) {
             a.appendChild(el('small', '', points.map(function (n) {
               return subLabel(locs[n]) + ' ' + (lasts[n] ? showNum(round(lasts[n].ls, 1)) : '–');
             }).join(' · ')));
           } else {
-            a.href = calcUrl(locs, points[0]);
             a.appendChild(el('small', '', methodName(locs[points[0]].method)));
           }
           a.appendChild(el('small', '', sum.count ? when(sum.newest) : 'Belum ada pengukuran'));
         }
-        var add = el('a', 'action', 'Tambah lokasi');
-        add.href = '?new=1';
-        menu.appendChild(add);
         if (Object.keys(groups).length > 1) {
           var sort = menu.appendChild(el('a', 'action secondary', 'Atur urutan'));
           sort.href = '?sort=1';
         }
 
-        menu.appendChild(el('div', 'menu-head', 'Hitung cepat tanpa lokasi'));
-        index.methods.forEach(function (m) {
-          var a = el('a', 'card', m.name);
-          a.href = '?m=' + encodeURIComponent(m.id);
-          menu.appendChild(a);
-        });
+        var none = menu.appendChild(el('div', 'empty', 'Tidak ada lokasi yang cocok.'));
+        none.hidden = true;
+        menu.appendChild($('homeExtra')).hidden = false;
 
-        menu.appendChild(el('div', 'menu-head', 'Data pengukuran'));
-        var data = el('a', 'action secondary', 'Cadangan & impor');
-        data.href = '?data=1';
-        if (!total) {
-          menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
-          menu.appendChild(data);
-          return;
-        }
-        // make: penyusun berkas dari semua catatan
-        function exportLog(make, file) {
-          Promise.all([loadMethods(index), KDStore.measurements()]).then(function (d) {
-            download(make(d[1], d[0], locs), file);
-          }).catch(function (e) { alert('Berkas gagal dibuat: ' + e.message); });
-        }
-        menu.appendChild(button('action', 'Unduh Excel', function () { exportLog(KDFiles.logXlsx, 'pengukuran.xlsx'); }));
-        var view = el('a', 'action secondary', 'Lihat catatan (' + total + ')');
-        view.href = '?log=1';
-        menu.appendChild(view);
-        menu.appendChild(button('action secondary', 'Unduh CSV', function () { exportLog(KDFiles.logCsv, 'pengukuran.csv'); }));
-        menu.appendChild(data);
-        menu.appendChild(button('action danger', 'Hapus semua catatan', function () {
-          if (!confirm('Hapus seluruh ' + total + ' catatan pengukuran? Buat cadangan dulu bila masih diperlukan.')) return;
-          KDStore.clearMeasurements().then(function () { location.reload(); }, function (e) {
-            alert('Catatan gagal dihapus: ' + saveError(e) + '.');
+        // pencarian menurut nama bangunan atau kode sub-lokasi
+        var bar = $('searchBar'), search = el('input', 'field wide');
+        bar.hidden = false;
+        search.type = 'search';
+        search.placeholder = 'Cari lokasi';
+        search.setAttribute('aria-label', 'Cari lokasi');
+        search.autocomplete = 'off';
+        search.autocapitalize = 'none';
+        search.spellcheck = false;
+        search.enterKeyHint = 'search';
+        search.disabled = !cards.length;
+        search.addEventListener('input', function () {
+          var q = search.value.trim().toLowerCase(), found = 0;
+          cards.forEach(function (c) {
+            c.card.hidden = c.text.indexOf(q) < 0;
+            if (!c.card.hidden) found++;
           });
-        }));
+          heads.forEach(function (h) { h.hidden = !!q; });
+          none.hidden = !!found;
+          menu.scrollTop = 0;
+        });
+        search.addEventListener('keydown', function (e) { if (e.key === 'Enter') search.blur(); });
+        bar.appendChild(search);
+        bar.appendChild(el('a', 'action', '+ Tambah')).href = '?new=1';
       }
 
       // ----- satu bangunan: debit terakhir tiap sub-lokasi
@@ -568,7 +628,7 @@
               if (last && last.warn.length) a.appendChild(el('small', 'warn-text', 'Ada peringatan'));
             });
             var log = menu.appendChild(el('a', 'action secondary', 'Lihat catatan bangunan ini'));
-            log.href = '?log=1&lokasi=' + encodeURIComponent('=' + base);
+            log.href = '?log=1&lokasi=' + encodeURIComponent('=' + base) + '&dari=' + encodeURIComponent(base);
           });
         });
       }
@@ -637,6 +697,9 @@
           var methods = d[0], rows = d[1].reverse(), locs = d[2], PAGE = 50;
           function buildingOf(r) { return KDStore.building(r.loc, locs[r.loc] && locs[r.loc].sub); }
           setTitle('Catatan pengukuran', rows.length + ' catatan');
+          // dibuka dari layar bangunan: kembali ke sana
+          var origin = new URLSearchParams(location.search).get('dari');
+          $('backBtn').href = origin ? '?building=' + encodeURIComponent(origin) : '?data=1';
           var menu = $('menu');
           menu.hidden = false;
           $('backBtn').hidden = false;
@@ -710,6 +773,7 @@
             var query = '?log=1';
             if (byMethod.value) query += '&metode=' + encodeURIComponent(byMethod.value);
             if (byPlace.value) query += '&lokasi=' + encodeURIComponent(byPlace.value);
+            if (origin) query += '&dari=' + encodeURIComponent(origin);
             history.replaceState(null, '', query);
             fill(upTo);
           }
@@ -872,10 +936,21 @@
         });
       }
       function renderData(methods, data) {
-        setTitle('Cadangan & impor');
-        $('backBtn').hidden = false;
-        var menu = $('menu');
-        menu.hidden = false;
+        setTitle('Data');
+        useTabs('data');
+        var menu = $('menu'), total = data.measurements.length;
+
+        menu.appendChild(el('div', 'menu-head', 'Catatan pengukuran'));
+        if (total) {
+          var view = menu.appendChild(el('a', 'action', 'Lihat catatan (' + total + ')'));
+          view.href = '?log=1';
+          menu.appendChild(button('action secondary', 'Unduh Excel', function () {
+            download(KDFiles.logXlsx(data.measurements, methods, data.locations), 'pengukuran.xlsx');
+          }));
+          menu.appendChild(button('action secondary', 'Unduh CSV', function () {
+            download(KDFiles.logCsv(data.measurements, methods, data.locations), 'pengukuran.csv');
+          }));
+        } else menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
 
         menu.appendChild(el('div', 'menu-head', 'Cadangan lengkap'));
         menu.appendChild(el('div', 'empty', 'Satu berkas .zip berisi semua lokasi dan catatan, untuk disimpan atau dipindah ke ponsel lain. Kosongkan tanggal untuk semua catatan.'));
@@ -918,6 +993,15 @@
         menu.appendChild(picker);
         menu.appendChild(button('action secondary', 'Pilih berkas', function () { picker.click(); }));
         var problem = menu.appendChild(el('div', 'warn-text'));
+        if (total) {
+          menu.appendChild(el('div', 'menu-head', 'Hapus'));
+          menu.appendChild(button('action danger', 'Hapus semua catatan', function () {
+            if (!confirm('Hapus seluruh ' + total + ' catatan pengukuran? Buat cadangan dulu bila masih diperlukan.')) return;
+            KDStore.clearMeasurements().then(function () { location.reload(); }, function (e) {
+              alert('Catatan gagal dihapus: ' + saveError(e) + '.');
+            });
+          }));
+        }
         picker.addEventListener('change', function () {
           var file = picker.files[0];
           if (!file) return;
@@ -936,7 +1020,8 @@
         setTitle(title, 'Belum disimpan');
         var menu = $('menu');
         menu.textContent = '';
-        window.scrollTo(0, 0);
+        menu.scrollTop = 0;
+        $('tabs').hidden = true; // keluar lewat tombol Simpan atau Batal
         return menu;
       }
       function finishImport(text) {
@@ -1093,6 +1178,7 @@
             });
           }).catch(function () { /* hanya pelengkap: layar ukur tetap jalan */ });
         }
+        if (!loc) $('backBtn').href = '?tab=hitung';
         if (points.length > 1) $('backBtn').href = '?building=' + encodeURIComponent(base);
         drawSiblings();
 
@@ -1246,7 +1332,7 @@
             drawSiblings();
             notify('Tercatat' + (locName ? ' di ' + locName : '') + ': ' + showNum(round(entry.ls, 2)) + ' l/s', 'ok', 'Batalkan', cancelRecord);
           }, function (e) {
-            notify('GAGAL dicatat: ' + saveError(e) + '. Unduh data di beranda, lalu hapus catatan lama.', 'error');
+            notify('GAGAL dicatat: ' + saveError(e) + '. Unduh data di tab Data, lalu hapus catatan lama.', 'error');
           }).then(function () { busy = false; });
         });
 
@@ -1451,6 +1537,7 @@
         if (params.get('record')) return showRecordForm(index, params);
         if (params.get('data')) return showData(index);
         var id = params.get('m');
+        if (params.get('tab') === 'hitung') return showQuick(index);
         if (!id) return showHome(index);
         var entry = index.methods.filter(function (m) { return m.id === id; })[0];
         if (!entry) throw new Error('Metode "' + id + '" tidak ditemukan.');
@@ -1462,8 +1549,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.14',
+        version: 'v3.15',
         notes: [
+          'Tampilan baru: tab Lokasi, Hitung cepat, dan Data di bawah layar, dengan pencarian lokasi dan ikon',
           'Satu bangunan bisa punya beberapa sub-lokasi (ka, ki, tg, dan lainnya), ditambah lewat Ubah lokasi. Debit tiap sub-lokasi dan jumlahnya terlihat bersama',
           'Koreksi peilschaal miring per lokasi, untuk hulu dan hilir',
           'Lokasi yang sering diukur bisa disematkan dan diurutkan di atas beranda, lewat tombol "Atur urutan"'
