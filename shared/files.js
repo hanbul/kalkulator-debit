@@ -1,4 +1,4 @@
-// Berkas ekspor: CSV, Excel (.xlsx), dan cadangan (.zip). Tanpa DOM, tanpa pustaka luar.
+// Berkas ekspor dan impor: CSV, Excel (.xlsx), dan cadangan (.zip). Tanpa DOM, tanpa pustaka luar.
 // `methods` = { id: metode } dari berkas YAML; dipakai untuk satuan parameter.
 // Format: satu tabel pengukuran, parameter menjelaskan dirinya sendiri (h1_cm=100|cc=0.61).
 (function (root) {
@@ -212,7 +212,204 @@
     });
   }
 
+  // ----- membaca berkas
+
+  // angka yang diketik: koma atau titik sebagai desimal, tanpa pemisah ribuan.
+  // hasil: teks bertitik ("0.61"), '' bila kosong, null bila bukan angka
+  function readNum(raw) {
+    raw = String(raw === undefined || raw === null ? '' : raw).trim();
+    if (raw === '') return '';
+    return /^-?(\d+([.,]\d*)?|[.,]\d+)$/.test(raw) ? raw.replace(',', '.') : null;
+  }
+
+  // syarat metode yang hanya menyangkut dimensi; hasil: langkah yang dilanggar atau null
+  function staticProblem(method, values) {
+    var ids = Object.keys(values), env = Object.create(null);
+    Object.keys(method.constants || {}).forEach(function (k) { env[k] = method.constants[k]; });
+    method.variables.static.forEach(function (v) { env[v.id] = parseFloat(values[v.id]) / (v.divide || 1); });
+    var steps = method.compute || [];
+    for (var i = 0; i < steps.length; i++) {
+      var s = steps[i];
+      if (!s.check || s.level === 'warning' || !(s.invalid || []).every(function (id) { return ids.indexOf(id) !== -1; })) continue;
+      try { if (root.Formula.run(s.check, env) === 0) return s; } catch (e) { /* butuh nilai bacaan: diperiksa saat mengukur */ }
+    }
+    return null;
+  }
+
+  // isi zip -> Promise { nama: Uint8Array }; setiap berkas diperiksa jumlah pengamannya
+  function unzip(bytes) {
+    var broken = 'Berkas zip rusak atau tidak lengkap.';
+    var v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), end = bytes.length - 22, out = Object.create(null);
+    while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+    if (end < 0) return Promise.reject(new Error(broken));
+    var jobs = [], at = v.getUint32(end + 16, true);
+    function add(name, how, raw, crc) {
+      var data = Promise.resolve(raw);
+      if (how === 8 && root.DecompressionStream) {
+        data = new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
+          .then(function (b) { return new Uint8Array(b); }, function () { throw new Error(broken); });
+      } else if (how !== 0) throw new Error('Zip ini dimampatkan ulang dan tidak bisa dibuka di sini. Pakai berkas asli dari aplikasi.');
+      jobs.push(data.then(function (d) {
+        if (crc32(d) !== crc) throw new Error(broken);
+        out[name] = d;
+      }));
+    }
+    try {
+      for (var i = v.getUint16(end + 10, true); i > 0; i--) {
+        if (v.getUint32(at, true) !== 0x02014b50) throw new Error(broken);
+        var nameLen = v.getUint16(at + 28, true), local = v.getUint32(at + 42, true), size = v.getUint32(at + 20, true);
+        var start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+        if (start + size > bytes.length) throw new Error(broken);
+        add(new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen)), v.getUint16(at + 10, true),
+          bytes.subarray(start, start + size), v.getUint32(at + 16, true));
+        at += 46 + nameLen + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+      }
+    } catch (e) { return Promise.reject(e instanceof RangeError ? new Error(broken) : e); }
+    return Promise.all(jobs).then(function () { return out; });
+  }
+
+  function isObject(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
+  // nilai menurut nama; null bila ada yang bukan angka
+  function readValues(o) {
+    if (!isObject(o)) return null;
+    var out = {}, ok = true;
+    Object.keys(o).forEach(function (id) {
+      out[id] = readNum(o[id]);
+      if (out[id] === null) ok = false;
+    });
+    return ok ? out : null;
+  }
+  function textList(a) { return Array.isArray(a) ? a.filter(function (s) { return typeof s === 'string'; }) : []; }
+  function numberOrNull(n) { return typeof n === 'number' && Number.isFinite(n) ? n : null; }
+
+  // Hitung ulang Q dengan versi metode yang sama. Hasil: 'cocok', 'beda' (r.recalc diisi),
+  // atau 'lewat' (versi metode itu tidak ada di aplikasi)
+  function recalculate(r, methods) {
+    var m = methods[r.m];
+    delete r.recalc;
+    if (!m || m.version !== r.ver) return 'lewat';
+    var res = root.MethodEngine.run(m, r.in);
+    var ls = res.ok ? numberOrNull(res.litersPerSecond) : null;
+    if (ls === r.ls || (ls !== null && r.ls !== null && Math.abs(ls - r.ls) <= 1e-6 * Math.max(1, Math.abs(ls)))) return 'cocok';
+    r.recalc = ls;
+    return 'beda';
+  }
+
+  // cadangan .zip -> { from, to, locations, measurements, photos, skipped: [teks], different, unchecked }
+  function readBackup(bytes, methods) {
+    return unzip(bytes).then(function (files) {
+      var json;
+      try { json = JSON.parse(new TextDecoder().decode(files['data.json'])); } catch (e) { json = null; }
+      if (!isObject(json) || json.format !== 'kalkulator-debit') throw new Error('Ini bukan cadangan Kalkulator Debit.');
+      if (json.version !== 1) throw new Error('Cadangan dibuat oleh aplikasi yang lebih baru. Perbarui aplikasi dulu.');
+      var out = { from: String(json.from || ''), to: String(json.to || ''), locations: [], measurements: [], photos: [], skipped: [], different: 0, unchecked: 0 };
+
+      (Array.isArray(json.locations) ? json.locations : []).forEach(function (l, i) {
+        var values = isObject(l) ? readValues(l.values) : null;
+        if (!values || typeof l.name !== 'string' || !l.name || typeof l.method !== 'string') {
+          return out.skipped.push('Lokasi ' + (isObject(l) && l.name || 'ke-' + (i + 1)) + ': isi tidak benar');
+        }
+        out.locations.push({ name: l.name, method: l.method, values: values });
+      });
+
+      var seen = Object.create(null);
+      (Array.isArray(json.measurements) ? json.measurements : []).forEach(function (r, i) {
+        var values = isObject(r) ? readValues(r.in) : null;
+        var ok = values && typeof r.id === 'string' && r.id && !seen[r.id] && typeof r.m === 'string' && typeof r.ver === 'string' &&
+          typeof r.loc === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(r.t) && !isNaN(new Date(r.t));
+        if (!ok) return out.skipped.push('Catatan ke-' + (i + 1) + (isObject(r) && r.t ? ' (' + r.t + ')' : '') + ': isi tidak benar');
+        seen[r.id] = true;
+        var row = {
+          id: r.id, t: r.t, loc: r.loc, m: r.m, ver: r.ver, in: values, Q: numberOrNull(r.Q), ls: numberOrNull(r.ls),
+          note: typeof r.note === 'string' ? r.note : '', warn: textList(r.warn),
+          read: typeof r.read === 'string' ? r.read : 'manual', photo: typeof r.photo === 'string' ? r.photo : null
+        };
+        var check = recalculate(row, methods);
+        if (check === 'beda') out.different++;
+        if (check === 'lewat') out.unchecked++;
+        out.measurements.push(row);
+      });
+
+      (Array.isArray(json.photos) ? json.photos : []).forEach(function (p) {
+        var data = isObject(p) && typeof p.id === 'string' && files[p.file];
+        if (!data) return out.skipped.push('Foto ' + (isObject(p) ? p.id : '') + ': berkas tidak ada');
+        var type = /^image\/(jpeg|png|webp)$/.test(p.type) ? p.type : 'image/jpeg';
+        out.photos.push({ id: p.id, type: type, blob: new Blob([data], { type: type }) });
+      });
+      return out;
+    });
+  }
+
+  // CSV -> baris sel; pemisah ";" atau "," (Excel berbahasa Inggris) dikenali dari judul
+  function parseCsv(text) {
+    text = text.replace(/^\ufeff/, '');
+    var sep = /^[^\r\n;]*,/.test(text) ? ',' : ';';
+    var rows = [], cells = [], cell = '', quoted = false;
+    for (var i = 0; i <= text.length; i++) {
+      var ch = text[i];
+      if (quoted && ch !== undefined) {
+        if (ch !== '"') cell += ch;
+        else if (text[i + 1] === '"') { cell += '"'; i++; }
+        else quoted = false;
+      } else if (ch === '"' && cell === '') quoted = true;
+      else if (ch === sep) { cells.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === undefined) {
+        cells.push(cell.replace(/\r$/, ''));
+        if (cells.some(function (s) { return s.trim() !== ''; })) rows.push(cells);
+        cells = [];
+        cell = '';
+      } else cell += ch;
+    }
+    return rows;
+  }
+
+  // CSV lokasi -> [{ name, method, values }] atau [{ name, error }] per baris
+  function readLocations(bytes, methods) {
+    var text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch (e) { text = new TextDecoder('windows-1252').decode(bytes); } // disimpan ulang oleh Excel lama
+    var rows = parseCsv(text), seen = Object.create(null);
+    var head = (rows.shift() || []).map(function (h) { return h.trim().toLowerCase(); });
+    if (head.slice(0, 3).join(';') !== LOC_HEADER.join(';')) throw new Error('Baris judul harus: ' + LOC_HEADER.join(';'));
+    return rows.map(function (cells) {
+      var name = (cells[0] || '').trim(), id = (cells[1] || '').trim(), values = {}, error = '';
+      var at = id.split('@'), m = methods[at[0]];
+      if (!name) error = 'nama lokasi kosong';
+      else if (seen[name]) error = 'nama lokasi dobel';
+      else if (!m) error = 'metode "' + id + '" tidak dikenal';
+      else if (at.length > 1 && at[1] !== m.version) error = 'versi metode "' + id + '" tidak ada di aplikasi';
+      seen[name] = true;
+      if (error) return { name: name, error: error };
+
+      var vars = {};
+      m.variables.static.forEach(function (v) { vars[paramName(v)] = v; });
+      (cells[2] || '').split('|').forEach(function (part) {
+        var eq = part.indexOf('='), key = part.slice(0, eq).trim(), v = vars[key];
+        var value = readNum(part.slice(eq + 1));
+        if (error) return;
+        if (eq < 0 || !Object.prototype.hasOwnProperty.call(vars, key)) error = 'parameter "' + part.trim() + '" tidak dikenal';
+        else if (values[v.id] !== undefined) error = key + ' tertulis dua kali';
+        else if (!value) error = key + ': "' + part.slice(eq + 1).trim() + '" bukan angka yang benar';
+        else values[v.id] = value;
+      });
+      Object.keys(vars).forEach(function (key) {
+        if (!error && values[vars[key].id] === undefined) error = key + ' belum diisi';
+      });
+      var problem = error ? null : staticProblem(m, values);
+      if (problem) error = problem.message;
+      return error ? { name: name, error: error } : { name: name, method: m.id, values: values };
+    });
+  }
+
+  function sameLocation(a, b) {
+    var ka = Object.keys(a.values), kb = Object.keys(b.values);
+    return a.method === b.method && ka.length === kb.length && ka.every(function (k) {
+      return readNum(a.values[k]) === readNum(b.values[k]) || parseFloat(a.values[k]) === parseFloat(b.values[k]);
+    });
+  }
+
   root.KDFiles = {
+    readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, methodVars: methodVars, recalcText: recalcText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };

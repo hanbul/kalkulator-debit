@@ -41,7 +41,7 @@
       locations: { BMK1: { method: 'pintu-sorong', values: { b: '150', cc: '0.61' } } },
       log: [
         { t: '2026-12-01T01:00:00.000Z', loc: 'BMK1', m: 'pintu-sorong', in: { h1: '100', h2: '40', a: '30', b: '150', cc: '0.61' }, Q: 1.1178910470472825, ls: 1117.8910470472824, warn: [] },
-        { t: '2026-12-01T01:00:00.000Z', loc: null, m: 'debit-umum', in: { h1: '25', h0: '0', C: '2', a: '1.5' }, Q: 0.25, ls: 250, warn: ['x'] }
+        { t: '2026-12-01T01:00:00.000Z', loc: null, m: 'debit-umum', in: { h1: '25', h0: '', C: '2', a: '1,5' }, Q: 0.25, ls: 250, warn: ['x'] }
       ]
     };
 
@@ -54,7 +54,7 @@
       log(rows[0].id !== rows[1].id && !!rows[0].id, 'pindah: ID unik walau waktunya sama');
       const gate = rows.find(r => r.m === 'pintu-sorong'), quick = rows.find(r => r.m === 'debit-umum');
       eq('pindah: isi utuh', [gate.t, gate.loc, gate.ver, gate.in, gate.Q, gate.ls], [oldData.log[0].t, 'BMK1', '1.0', oldData.log[0].in, oldData.log[0].Q, oldData.log[0].ls]);
-      eq('pindah: hitung cepat + peringatan', [quick.loc, quick.warn], ['', ['x']]);
+      eq('pindah: hitung cepat, peringatan, koma lama', [quick.loc, quick.warn, quick.in], ['', ['x'], { h1: '25', h0: '', C: '2', a: '1.5' }]);
 
       S.close();
       await S.open(DB, oldData);
@@ -107,12 +107,96 @@
       log(sheet.includes('A &amp; &lt;B&gt;'), 'xlsx: tanda khusus aman');
     }
 
+    const fails = async (name, fn, part) => {
+      try { await fn(); log(false, name + ' — tidak gagal'); }
+      catch (e) { log(e.message.includes(part), name + (e.message.includes(part) ? '' : ' — pesan: ' + e.message)); }
+    };
+    const enc = t => new TextEncoder().encode(t);
+
+    async function testImport(methods) {
+      eq('angka', ['0.61', '0,61', ' 12 ', '', '-.5', '1.117,89', '1,117.89', '1 000', 'abc', '1e3'].map(F.readNum),
+        ['0.61', '0.61', '12', '', '-.5', null, null, null, null, null]);
+
+      // cadangan -> basis data kosong -> cadangan: isi harus sama
+      const locs = { BMK1: oldData.locations.BMK1, 'V "3"; é': { method: 'debit-umum', values: { h0: '0', C: '2', a: '1.5' } } };
+      const umum = rec({ id: 'id-2', loc: '', m: 'debit-umum', in: { h1: '25', h0: '0', C: '2', a: '1.5' }, Q: 0.25, ls: 250, note: '', photo: 'p1', t: '2026-12-01T01:00:00.000Z' });
+      const wrongQ = rec({ id: 'id-3', ls: 5, t: '2026-12-02T01:00:00.000Z' });
+      const future = rec({ id: 'id-4', ver: '9.9', t: '2026-12-03T01:00:00.000Z' });
+      const photo = { id: 'p1', type: 'image/jpeg', blob: new Blob([new Uint8Array([1, 2, 3, 250])], { type: 'image/jpeg' }) };
+      const data = { locations: locs, measurements: [umum, wrongQ, future, rec()], photos: [photo] };
+      const file = await bytes(await F.backup(data, methods, {}));
+      const b = await F.readBackup(file, methods);
+      eq('cadangan: jumlah', [b.locations.length, b.measurements.length, b.photos.length, b.skipped.length], [2, 4, 1, 0]);
+      eq('cadangan: Q beda / tak bisa diperiksa', [b.different, b.unchecked], [1, 1]);
+      log(Math.abs(b.measurements[1].recalc - 1117.891) < 0.001 && b.measurements[1].ls === 5, 'Q beda: nilai asli tetap, hasil hitung ulang dicatat');
+
+      await wipe();
+      await S.open(DB, {});
+      await S.importData(b, true);
+      eq('pulih: lokasi sama', { ...(await S.locations()) }, locs);
+      const norm = r => { const o = { ...r }; delete o.recalc; return JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]])); };
+      eq('pulih: catatan sama', (await S.measurements()).map(norm).sort(), data.measurements.map(norm).sort());
+      eq('pulih: foto sama', [...await bytes((await S.photos())[0].blob)], [1, 2, 3, 250]);
+      await S.importData(b, false);
+      eq('impor kedua kali: tanpa dobel', [await S.count(), (await S.photos()).length, Object.keys(await S.locations()).length], [4, 1, 2]);
+      await S.saveLocation('BMK1', { method: 'pintu-sorong', values: { b: '999', cc: '0.61' } }, 'BMK1');
+      await S.importData(b, false);
+      eq('gabung: dimensi ponsel dipertahankan', (await S.locations()).BMK1.values.b, '999');
+      await rejects('impor gagal di tengah jalan', S.importData({ locations: [], measurements: [{ tanpaId: 1 }], photos: [] }, true));
+      eq('impor gagal: data lama utuh', await S.count(), 4);
+      S.close();
+
+      const names = async o => Object.keys(await F.unzip(await bytes(await F.backup(data, methods, o))));
+      eq('tanpa foto', await names({ noPhotos: true }), ['data.json', 'pengukuran.csv', 'lokasi.csv']);
+      const day = F.localDay(new Date(umum.t));
+      const part = await F.readBackup(await bytes(await F.backup(data, methods, { from: day, to: day })), methods);
+      eq('rentang tanggal', [part.measurements.map(r => r.id), part.from, part.to], [['id-2'], day, day]);
+
+      // berkas rusak / salah
+      const cut = file.slice(0, file.length - 40), flipped = file.slice();
+      flipped[60] ^= 255;
+      await fails('zip terpotong ditolak', () => F.readBackup(cut, methods), 'rusak');
+      await fails('zip berubah isi ditolak', () => F.readBackup(flipped, methods), 'rusak');
+      const zipOf = async json => bytes(F.zip([{ name: 'data.json', data: JSON.stringify(json) }]));
+      await fails('zip lain ditolak', async () => F.readBackup(await zipOf({ a: 1 }), methods), 'bukan cadangan');
+      const bad = await F.readBackup(await zipOf({
+        format: 'kalkulator-debit', version: 1, locations: [{ name: 'X', method: 'debit-umum', values: { C: '1.117,89' } }],
+        measurements: [rec(), rec(), rec({ id: 'z', t: 'kemarin' }), null]
+      }), methods);
+      eq('isi rusak dilewati dan dilaporkan', [bad.locations.length, bad.measurements.length, bad.skipped.length], [0, 1, 4]);
+      // zip yang dimampatkan ulang di komputer
+      const raw = enc('{"halo":1}');
+      const small = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+      const z = await bytes(F.zip([{ name: 'a', data: small }])), v = new DataView(z.buffer), dir = 31 + small.length;
+      v.setUint16(dir + 10, 8, true);
+      v.setUint32(dir + 16, F.crc32(raw), true);
+      eq('zip dimampatkan ulang terbaca', new TextDecoder().decode((await F.unzip(z)).a), '{"halo":1}');
+
+      // CSV lokasi
+      const H = 'lokasi;metode;parameter\r\n';
+      const back = F.readLocations(enc(F.locationsCsv(locs, methods)), methods);
+      eq('CSV lokasi bolak-balik', back.map(l => [l.name, l.method, l.values]), Object.keys(locs).map(n => [n, locs[n].method, locs[n].values]));
+      eq('CSV lokasi koma desimal', F.readLocations(enc(H + 'A;pintu-sorong;b_cm=150,5|cc=0,61'), methods)[0].values, { b: '150.5', cc: '0.61' });
+      eq('CSV lokasi Excel Inggris', F.readLocations(enc('lokasi,metode,parameter\nA,pintu-sorong,"b_cm=150,5|cc=0,61"'), methods)[0].values, { b: '150.5', cc: '0.61' });
+      const err = (line, part) => { const r = F.readLocations(enc(H + line), methods).pop(); log(!!r.error && r.error.includes(part), 'CSV lokasi ditolak: ' + line.split('\n').pop() + (r.error && r.error.includes(part) ? '' : ' — ' + r.error)); };
+      err('A;pintu-sorong;b_cm=1.117,89|cc=0.61', 'bukan angka');
+      err('A;pintu-sorong;b_m=1.5|cc=0.61', 'tidak dikenal');
+      err('A;pintu-sorong;b_cm=150', 'belum diisi');
+      err('A;pintu-sorong;b_cm=150|b_cm=160|cc=0.61', 'dua kali');
+      err('A;pintu-sorong;b_cm=150|cc=1.5', 'Koefisien kontraksi');
+      err('A;pintu-sorong@2.0;b_cm=150|cc=0.6', 'versi');
+      err('A;sekat;b_cm=150', 'tidak dikenal');
+      err('A;pintu-sorong;b_cm=150|cc=0.6\nA;pintu-sorong;b_cm=150|cc=0.6', 'dobel');
+      await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods)), methods), 'Baris judul');
+    }
+
     (async () => {
       try {
         await testStore();
         const methods = {};
         for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum']) methods[id] = await fetchMethod(id);
         await testExport(methods);
+        await testImport(methods);
       } catch (e) { log(false, 'berhenti: ' + e.message); }
       await wipe();
       const h = document.createElement('h1');

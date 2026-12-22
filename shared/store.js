@@ -37,16 +37,26 @@
     try { return JSON.parse(root.localStorage.getItem(key)); } catch (e) { return null; }
   }
 
+  // sebelum v3.0 isian disimpan seperti diketik ("0,61"); di sini selalu bertitik
+  function tidy(values) {
+    var o = {};
+    Object.keys(values || {}).forEach(function (id) {
+      var v = String(values[id]).trim();
+      o[id] = /^-?\d*,\d*$/.test(v) ? v.replace(',', '.') : v;
+    });
+    return o;
+  }
+
   // Data v3.0 (localStorage) -> IndexedDB. Tanda "migrated" ditulis dalam transaksi yang
   // sama, setelah isi dibaca kembali dan cocok. Kunci lama sengaja tidak dihapus.
   function migrate(old) {
     var locs = old.locations || {}, log = old.log || [];
     var locRows = Object.keys(locs).map(function (name) {
-      return { name: name, method: locs[name].method, values: locs[name].values || {} };
+      return { name: name, method: locs[name].method, values: tidy(locs[name].values) };
     });
     var rows = log.map(function (e) {
       return {
-        id: newId(), t: e.t, loc: e.loc || '', m: e.m, ver: '1.0', in: e.in,
+        id: newId(), t: e.t, loc: e.loc || '', m: e.m, ver: '1.0', in: tidy(e.in),
         Q: e.Q, ls: e.ls, note: '', warn: e.warn || [], read: 'manual', photo: null
       };
     });
@@ -167,10 +177,26 @@
   function removeMeasurement(id) { return write('measurements', function (s) { s.delete(id); }); }
   function clearMeasurements() { return write('measurements', function (s) { s.clear(); }); }
 
+  // data: { locations: [{name,...}], measurements: [...], photos: [...] }
+  // replace = true: isi lama diganti seluruhnya; false: hanya menambah yang belum ada
+  function importData(data, replace) {
+    return transact(DATA, 'readwrite', function (tx) {
+      DATA.forEach(function (name) {
+        var s = tx.objectStore(name);
+        if (replace) s.clear();
+        data[name].forEach(function (row) {
+          s.count(row[s.keyPath]).onsuccess = function (e) { if (!e.target.result) s.put(row); };
+        });
+      });
+    });
+  }
+  function putLocations(rows) { return write('locations', function (s) { rows.forEach(function (r) { s.put(r); }); }); }
+
   root.KDStore = {
     open: open, newId: newId, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, clearMeasurements: clearMeasurements,
+    importData: importData, putLocations: putLocations,
     close: function () { db.close(); }
   };
 })(self);

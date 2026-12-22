@@ -105,7 +105,7 @@
     .card { display: block; background: var(--white); border-radius: 10px; padding: 14px 16px; min-height: 52px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
     .card small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
     .empty { color: var(--muted); font-size: 15px; line-height: 1.4; }
-    .card .warn-text { color: #6b4700; }
+    .card .warn-text, .menu > .warn-text { color: #6b4700; }
     .date-row { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; }
     .check-row { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 17px; }
     .check-row input { width: 24px; height: 24px; flex: 0 0 auto; }
@@ -278,13 +278,7 @@
       }
       function showNum(v) { return String(v).replace('.', ','); } // tampilan memakai desimal koma
 
-      // angka yang diketik: koma atau titik sebagai desimal, tanpa pemisah ribuan.
-      // hasil: teks bertitik ("0.61"), '' bila kosong, null bila bukan angka
-      function readNum(raw) {
-        raw = String(raw === undefined || raw === null ? '' : raw).trim();
-        if (raw === '') return '';
-        return /^-?(\d+([.,]\d*)?|[.,]\d+)$/.test(raw) ? raw.replace(',', '.') : null;
-      }
+      var readNum = KDFiles.readNum;
       function numberInput(id, value) {
         var input = el('input', 'field');
         input.type = 'text';
@@ -436,7 +430,7 @@
         });
 
         menu.appendChild(el('div', 'menu-head', 'Data pengukuran'));
-        var data = el('a', 'action secondary', 'Cadangan');
+        var data = el('a', 'action secondary', 'Cadangan & impor');
         data.href = '?data=1';
         if (!total) {
           menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
@@ -512,6 +506,7 @@
               card.appendChild(el('small', '', valuesText(methods[r.m], r.in)));
               if (r.note) card.appendChild(el('small', '', r.note));
               r.warn.forEach(function (w) { card.appendChild(el('small', 'warn-text', w)); });
+              if (r.recalc !== undefined) card.appendChild(el('small', 'warn-text', KDFiles.recalcText(r)));
               list.appendChild(card);
             });
             shown = Math.min(shown + PAGE, chosen.length);
@@ -529,14 +524,14 @@
         });
       }
 
-      // ----- cadangan dan CSV lokasi
+      // ----- cadangan, CSV lokasi, impor
       function showData(index) {
         return Promise.all([loadMethods(index), KDStore.locations(), KDStore.measurements(), KDStore.photos()]).then(function (d) {
           renderData(d[0], { locations: d[1], measurements: d[2], photos: d[3] });
         });
       }
       function renderData(methods, data) {
-        setTitle('Cadangan');
+        setTitle('Cadangan & impor');
         $('backBtn').hidden = false;
         var menu = $('menu');
         menu.hidden = false;
@@ -572,6 +567,141 @@
         menu.appendChild(button('action secondary', 'Unduh CSV lokasi', function () {
           download(KDFiles.locationsCsv(data.locations, methods), 'lokasi.csv');
         }));
+
+        menu.appendChild(el('div', 'menu-head', 'Impor'));
+        menu.appendChild(el('div', 'empty', 'Pilih cadangan (.zip) atau CSV lokasi. Isinya ditampilkan dulu; belum ada yang disimpan.'));
+        var picker = el('input');
+        picker.type = 'file';
+        picker.accept = '.zip,.csv,application/zip,text/csv';
+        picker.hidden = true;
+        menu.appendChild(picker);
+        menu.appendChild(button('action secondary', 'Pilih berkas', function () { picker.click(); }));
+        var problem = menu.appendChild(el('div', 'warn-text'));
+        picker.addEventListener('change', function () {
+          var file = picker.files[0];
+          if (!file) return;
+          problem.textContent = '';
+          new Response(file).arrayBuffer().then(function (buffer) {
+            var bytes = new Uint8Array(buffer);
+            if (bytes[0] === 0x50 && bytes[1] === 0x4b) { // "PK" = zip
+              return KDFiles.readBackup(bytes, methods).then(function (b) { previewBackup(methods, data, b); });
+            }
+            previewLocations(methods, data, KDFiles.readLocations(bytes, methods));
+          }).catch(function (e) { problem.textContent = 'Tidak bisa dibaca: ' + e.message; }).then(function () { picker.value = ''; });
+        });
+      }
+
+      function startPreview(title) {
+        setTitle(title, 'Belum disimpan');
+        var menu = $('menu');
+        menu.textContent = '';
+        window.scrollTo(0, 0);
+        return menu;
+      }
+      function finishImport(text) {
+        setTitle('Impor selesai');
+        var menu = $('menu');
+        menu.textContent = '';
+        menu.appendChild(el('div', 'card', text));
+        var home = menu.appendChild(el('a', 'action', 'Ke beranda'));
+        home.href = './index.html';
+      }
+      function importFailed(e) { alert('GAGAL disimpan: ' + saveError(e) + '. Data di ponsel tidak berubah.'); }
+      // daftar panjang diringkas: 10 pertama + jumlah sisanya
+      function noteCard(title, lines) {
+        var card = el('div', 'card', title);
+        lines.slice(0, 10).forEach(function (t) { card.appendChild(el('small', '', t)); });
+        if (lines.length > 10) card.appendChild(el('small', '', '… dan ' + (lines.length - 10) + ' lainnya'));
+        return card;
+      }
+      // "b = 150 cm, cc = 0,61"; yang berubah: "b = 150 cm → 160 cm"
+      function changeText(methods, from, to) {
+        if (from.method !== to.method) return valuesText(methods[from.method], from.values) + ' → ' + valuesText(methods[to.method], to.values);
+        return Object.keys(to.values).map(function (id) {
+          var a = {}, b = {};
+          a[id] = from.values[id] === undefined ? '–' : from.values[id];
+          b[id] = to.values[id];
+          var after = valuesText(methods[to.method], b);
+          return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
+        }).join(', ');
+      }
+
+      function previewBackup(methods, data, b) {
+        var menu = startPreview('Isi cadangan');
+        var ids = Object.create(null);
+        data.measurements.forEach(function (r) { ids[r.id] = true; });
+        var newRows = b.measurements.filter(function (r) { return !ids[r.id]; }).length;
+        var newLocs = b.locations.filter(function (l) { return !data.locations[l.name]; });
+        var changed = b.locations.filter(function (l) { return data.locations[l.name] && !KDFiles.sameLocation(data.locations[l.name], l); });
+
+        var partial = b.from || b.to;
+        menu.appendChild(noteCard(b.locations.length + ' lokasi, ' + b.measurements.length + ' catatan', [
+          partial ? 'Sebagian tanggal saja: ' + (b.from || 'awal') + ' s.d. ' + (b.to || 'akhir') : 'Semua tanggal',
+          'Belum ada di ponsel ini: ' + newLocs.length + ' lokasi, ' + newRows + ' catatan'
+        ]));
+        if (b.skipped.length) menu.appendChild(noteCard('Tidak bisa dibaca, akan dilewati: ' + b.skipped.length, b.skipped));
+        if (b.different) {
+          menu.appendChild(noteCard('Q tidak cocok saat dihitung ulang: ' + b.different + ' catatan',
+            b.measurements.filter(function (r) { return r.recalc !== undefined; }).map(function (r) {
+              return when(r.t) + ' ' + (r.loc || 'Tanpa lokasi') + ': tertulis ' + showNum(round(r.ls, 2)) + ' l/s. ' + KDFiles.recalcText(r);
+            })));
+          menu.appendChild(el('div', 'empty', 'Catatan itu tetap disimpan dengan Q aslinya dan diberi tanda.'));
+        }
+        if (b.unchecked) menu.appendChild(noteCard('Q tidak bisa diperiksa: ' + b.unchecked + ' catatan', ['Versi metodenya tidak ada di aplikasi ini.']));
+        if (changed.length) {
+          menu.appendChild(noteCard('Dimensi berbeda: ' + changed.length + ' lokasi (ponsel ini → cadangan)', changed.map(function (l) {
+            return l.name + ': ' + changeText(methods, data.locations[l.name], l);
+          })));
+          menu.appendChild(el('div', 'empty', 'Saat digabung, dimensi di ponsel ini yang dipakai.'));
+        }
+
+        menu.appendChild(button('action', 'Gabungkan', function () {
+          KDStore.importData(b, false).then(function () {
+            finishImport('Ditambahkan: ' + newLocs.length + ' lokasi, ' + newRows + ' catatan.');
+          }, importFailed);
+        }));
+        menu.appendChild(button('action danger', 'Ganti semua data di ponsel ini', function () {
+          var text = 'Hapus ' + Object.keys(data.locations).length + ' lokasi dan ' + data.measurements.length +
+            ' catatan di ponsel ini, lalu ganti dengan isi cadangan? Tidak bisa dibatalkan.';
+          if (partial) text += ' Cadangan ini hanya berisi sebagian tanggal.';
+          if (!confirm(text)) return;
+          KDStore.importData(b, true).then(function () {
+            finishImport('Data diganti: ' + b.locations.length + ' lokasi, ' + b.measurements.length + ' catatan.');
+          }, importFailed);
+        }));
+        menu.appendChild(button('action secondary', 'Batal', function () { location.reload(); }));
+      }
+
+      function previewLocations(methods, data, rows) {
+        var menu = startPreview('Impor lokasi');
+        if (!rows.length) menu.appendChild(el('div', 'empty', 'Tidak ada lokasi di berkas ini.'));
+        var choices = [];
+        rows.forEach(function (l) {
+          var old = data.locations[l.name];
+          var same = !l.error && old && KDFiles.sameLocation(old, l);
+          var card = menu.appendChild(el('label', 'card check-row'));
+          var box = card.appendChild(el('input'));
+          box.type = 'checkbox';
+          box.disabled = !!l.error || !!same;
+          box.checked = !l.error && !old;
+          var text = card.appendChild(el('span', '', l.name || '(tanpa nama)'));
+          if (l.error) text.appendChild(el('small', 'warn-text', 'Tidak bisa diimpor: ' + l.error));
+          else {
+            text.appendChild(el('small', '', methods[l.method].name));
+            text.appendChild(el('small', '', old && !same ? changeText(methods, old, l) : valuesText(methods[l.method], l.values)));
+            text.appendChild(el('small', old && !same ? 'warn-text' : '', same ? 'Sudah ada, sama' : old ? 'Berubah: centang untuk mengganti' : 'Baru'));
+          }
+          choices.push({ box: box, row: l });
+        });
+        var save = menu.appendChild(button('action', '', function () {
+          var chosen = choices.filter(function (c) { return c.box.checked; }).map(function (c) { return c.row; });
+          if (!chosen.length) return alert('Belum ada lokasi yang dicentang.');
+          KDStore.putLocations(chosen).then(function () { finishImport(chosen.length + ' lokasi disimpan.'); }, importFailed);
+        }));
+        function count() { save.textContent = 'Simpan ' + choices.filter(function (c) { return c.box.checked; }).length + ' lokasi'; }
+        menu.addEventListener('change', count);
+        count();
+        menu.appendChild(button('action secondary', 'Batal', function () { location.reload(); }));
       }
 
       // ----- layar ukur
@@ -845,20 +975,6 @@
           $('notif').hidden = true;
         });
 
-        // syarat yang hanya menyangkut dimensi sudah bisa diperiksa sebelum disimpan
-        function staticProblem(values) {
-          var ids = Object.keys(values), env = Object.create(null);
-          Object.keys(method.constants || {}).forEach(function (k) { env[k] = method.constants[k]; });
-          method.variables.static.forEach(function (v) { env[v.id] = parseFloat(values[v.id]) / (v.divide || 1); });
-          var steps = method.compute || [];
-          for (var i = 0; i < steps.length; i++) {
-            var s = steps[i];
-            if (!s.check || s.level === 'warning' || !(s.invalid || []).every(function (id) { return ids.indexOf(id) !== -1; })) continue;
-            try { if (Formula.run(s.check, env) === 0) return s; } catch (e) { /* butuh nilai bacaan: diperiksa saat mengukur */ }
-          }
-          return null;
-        }
-
         $('secondaryBtn').textContent = 'Batal';
         $('secondaryBtn').addEventListener('click', function () {
           if (history.length > 1) history.back(); else location.href = './index.html';
@@ -877,7 +993,8 @@
             if (!n) wrong.push(v); else values[v.id] = n;
           });
           if (wrong.length) return notify('Isi dengan angka: ' + labels(wrong), 'error');
-          var problem = staticProblem(values);
+          // syarat yang hanya menyangkut dimensi sudah bisa diperiksa sebelum disimpan
+          var problem = KDFiles.staticProblem(method, values);
           if (problem) {
             problem.invalid.forEach(function (id) { inputs[id].classList.add('invalid'); });
             return notify(problem.message, 'error');
@@ -924,12 +1041,12 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.3',
+        version: 'v3.4',
         notes: [
           'Data disimpan di penyimpanan yang lebih aman dan lebih besar; data lama ikut dipindah',
           'Lihat catatan: semua pengukuran dapat dibaca di aplikasi, disaring per lokasi',
           'Unduh Excel dengan angka dan tanggal asli; CSV memakai format baru (desimal titik)',
-          'Cadangan lengkap (.zip) dan CSV lokasi'
+          'Cadangan lengkap (.zip) yang bisa dipulihkan di ponsel lain, dan CSV lokasi untuk diisi di Excel'
         ]
       };
 

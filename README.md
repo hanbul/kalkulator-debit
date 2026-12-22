@@ -20,7 +20,8 @@ calculation method is a YAML file based on published literature/standards.
 
 - Hitung debit dari tinggi muka air dan dimensi bangunan
 - Simpan parameter lokasi (dimensi tidak perlu diketik ulang)
-- Catat pengukuran dan unduh sebagai CSV (format Excel Indonesia)
+- Catat pengukuran, lihat catatan di aplikasi, unduh sebagai Excel (.xlsx) atau CSV
+- Cadangan lengkap (.zip) yang bisa dipulihkan di ponsel lain; impor lokasi dari CSV
 - Pasang sebagai aplikasi (PWA), bekerja offline
 
 ## Menjalankan
@@ -36,13 +37,15 @@ lalu buka http://127.0.0.1:5500/
 
 ## Uji
 
-Buka di browser: `test/engine.test.html` dan `test/pintu-sorong.test.html`.
+Buka di browser: `test/engine.test.html`, `test/pintu-sorong.test.html`, dan
+`test/data.test.html` (penyimpanan, ekspor, impor).
 
 ## Menambah metode
 
 Salin salah satu file di `methods/`, ubah variabel dan langkah hitungnya, lalu
 daftarkan di `methods/index.yaml`. Format langkah hitung dijelaskan di kepala
-`shared/engine.js`. Setiap metode wajib mengisi `reference`.
+`shared/engine.js`. Setiap metode wajib mengisi `version` dan
+`reference`.
 
 ## Lisensi
 
