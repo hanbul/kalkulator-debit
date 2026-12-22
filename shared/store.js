@@ -175,6 +175,15 @@
   function removeLocation(name) { return write('locations', function (s) { s.delete(name); }); }
   function addMeasurement(row) { return write('measurements', function (s) { s.add(row); }); }
   function removeMeasurement(id) { return write('measurements', function (s) { s.delete(id); }); }
+  // mengganti isi catatan yang sudah ada; gagal bila catatan itu sudah dihapus
+  function updateMeasurement(row) {
+    return transact(['measurements'], 'readwrite', function (tx, set, stop) {
+      var s = tx.objectStore('measurements');
+      s.count(row.id).onsuccess = function (e) {
+        if (e.target.result) s.put(row); else stop(new Error('Catatan sudah dihapus.'));
+      };
+    });
+  }
   function clearMeasurements() { return write('measurements', function (s) { s.clear(); }); }
 
   // data: { locations: [{name,...}], measurements: [...], photos: [...] }
@@ -195,7 +204,7 @@
   root.KDStore = {
     open: open, newId: newId, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation,
-    addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, clearMeasurements: clearMeasurements,
+    addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
     close: function () { db.close(); }
   };

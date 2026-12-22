@@ -73,7 +73,10 @@
       eq('ganti nama: lokasi', Object.keys(await S.locations()), ['BMK2']);
       rows = await S.measurements();
       eq('ganti nama: riwayat ikut', rows.map(r => r.loc).sort(), ['', 'BMK2', 'BMK2']);
+      await S.updateMeasurement({ ...extra, loc: 'BMK2', ls: 7 });
+      eq('ubah catatan', [await S.count(), (await S.last('BMK2')).ls], [3, 7]);
       await S.removeMeasurement(extra.id);
+      await rejects('ubah catatan yang sudah dihapus', S.updateMeasurement(extra));
       eq('batal', await S.count(), 2);
       await S.removeLocation('BMK2');
       eq('hapus lokasi: catatan tetap', [Object.keys(await S.locations()).length, await S.count()], [0, 2]);
