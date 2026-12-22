@@ -524,8 +524,13 @@
       }
       function subLabel(loc) { return loc.sub || 'utama'; }
       function calcUrl(locs, name) { return '?m=' + encodeURIComponent(locs[name].method) + '&loc=' + encodeURIComponent(name); }
+      // jeda waktu ukur (menit) yang masih boleh dijumlahkan di satu bangunan
+      function gapOf(names, locs) {
+        return names.map(function (n) { return locs[n].gap; }).filter(Boolean)[0] || KDStore.GAP;
+      }
       // jumlah debit satu bangunan. problem: alasan jumlah itu belum bisa dipegang, '' bila bisa
-      function sumOf(names, lasts) {
+      function sumOf(names, lasts, locs) {
+        var gap = gapOf(names, locs);
         var rows = names.map(function (n) { return lasts[n]; }).filter(function (r) { return r && typeof r.ls === 'number'; });
         var times = rows.map(function (r) { return +new Date(r.t); });
         return {
@@ -533,7 +538,7 @@
           count: rows.length,
           newest: rows.length ? new Date(Math.max.apply(null, times)).toISOString() : '',
           problem: rows.length < names.length ? (names.length - rows.length) + ' sub-lokasi belum diukur.'
-            : Math.max.apply(null, times) - Math.min.apply(null, times) > 60 * 60 * 1000 ? 'Waktu ukur berbeda lebih dari 1 jam.' : ''
+            : Math.max.apply(null, times) - Math.min.apply(null, times) > gap * 60 * 1000 ? 'Waktu ukur berbeda lebih dari ' + (gap % 60 ? showNum(gap) + ' menit' : gap / 60 + ' jam') + '.' : ''
         };
       }
       // { pinned: menurut urutan pengguna, others: menurut abjad }
@@ -562,7 +567,7 @@
         if (!Object.keys(locs).length) menu.appendChild(el('div', 'empty', 'Belum ada lokasi. Simpan dimensi bangunan sekali, lalu di lapangan cukup isi bacaan.'));
         names.others.forEach(addLocation);
         function addLocation(base) {
-          var points = groups[base], sum = sumOf(points, lasts), many = points.length > 1;
+          var points = groups[base], sum = sumOf(points, lasts, locs), many = points.length > 1;
           var a = iconCard(many ? 'cabang' : locs[points[0]].method, many ? '?building=' + encodeURIComponent(base) : calcUrl(locs, points[0]));
           cards.push({ card: a.parentNode, text: points.concat(base).join('\n').toLowerCase() });
           var head = a.appendChild(el('div', 'card-row'));
@@ -618,7 +623,7 @@
           var methods = d[0], locs = d[1], points = buildings(locs)[base];
           if (!points) throw new Error('Lokasi "' + base + '" tidak ditemukan.');
           return lastOf(points).then(function (lasts) {
-            var sum = sumOf(points, lasts), menu = $('menu');
+            var sum = sumOf(points, lasts, locs), menu = $('menu');
             setTitle(base, points.length + ' sub-lokasi');
             $('backBtn').hidden = false;
             menu.hidden = false;
@@ -1157,7 +1162,8 @@
           var after = valuesText(methods[to.method], b);
           return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
         }).concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–'))
-          .concat(KDFiles.unitsText(from.units) === KDFiles.unitsText(to.units) ? [] : 'satuan: ' + KDFiles.unitsText(to.units)).join(', ');
+          .concat(KDFiles.unitsText(from.units) === KDFiles.unitsText(to.units) ? [] : 'satuan: ' + KDFiles.unitsText(to.units))
+          .concat((from.gap || KDStore.GAP) === (to.gap || KDStore.GAP) ? [] : 'jeda waktu ukur ' + showNum(from.gap || KDStore.GAP) + ' → ' + showNum(to.gap || KDStore.GAP) + ' menit').join(', ');
       }
 
       function previewBackup(methods, data, b) {
@@ -1526,6 +1532,13 @@
           subLabelBox.appendChild(subInput);
         }
 
+        // pengaturan bangunan: hanya berguna bila ada beberapa sub-lokasi
+        var gapInput = null;
+        if (others.length) {
+          gapInput = numberInput('loc-gap', gapOf(others.concat(existing ? editName : []), locs));
+          form.appendChild(row({ label: 'Jeda waktu ukur' }, gapInput, 'Debit sub-lokasi dijumlahkan bila waktu ukurnya tidak berbeda lebih dari ini. Berlaku untuk semua sub-lokasi.', 'menit'));
+        }
+
         var select = el('select', 'field wide');
         select.id = 'loc-method';
         index.methods.forEach(function (m) {
@@ -1624,6 +1637,12 @@
           subInput.classList.toggle('invalid', !!parent && !sub);
           if (parent && !sub) return notify('Isi kode sub-lokasi, misalnya ka.', 'error');
           var full = KDStore.fullName(name, sub);
+          var gap = existing && existing.gap;
+          if (gapInput) {
+            gap = parseFloat(readNum(gapInput.value));
+            gapInput.classList.toggle('invalid', !(gap >= 1));
+            if (!(gap >= 1)) return notify('Isi jeda waktu ukur dengan angka, paling sedikit 1 menit.', 'error');
+          }
           var values = {}, wrong = [];
           KDFiles.locationVars(method).forEach(function (v) {
             var n = readNum(KDFiles.convert(inputs[v.id].value, unitOf(v), 'cm'));
@@ -1639,7 +1658,7 @@
           }
 
           // ganti nama: riwayat pengukuran ikut ke nama baru
-          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, units: KDFiles.readUnits(units) }, existing ? editName : null).then(function (free) {
+          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, units: KDFiles.readUnits(units), gap: gap }, existing ? editName : null).then(function (free) {
             if (!free) {
               (sub ? subInput : nameInput).classList.add('invalid');
               return notify('"' + full + '" sudah ada. Pakai nama atau kode lain.', 'error');
@@ -1689,8 +1708,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.17',
+        version: 'v3.18',
         notes: [
+          'Jeda waktu ukur antar sub-lokasi bisa diatur per bangunan lewat Ubah lokasi (awalnya 60 menit)',
           'Riwayat per lokasi: grafik debit terhadap waktu di atas tabel catatan, dibuka dari menu ⋮ di layar ukur. Catatan bisa disaring per sub-lokasi dan waktu',
           'Satuan bisa dipilih per lokasi lewat Ubah lokasi: cm atau m, l/s atau m³/s. Catatan, Excel, dan CSV tetap cm dan l/s',
           'Tampilan baru: tab Lokasi, Hitung cepat, dan Data di bawah layar, dengan pencarian lokasi dan ikon',

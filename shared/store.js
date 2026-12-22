@@ -1,6 +1,7 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
-// locations:    { name, method, values, sub?, units? }
+// locations:    { name, method, values, sub?, units?, gap? }
+//   gap = jeda waktu ukur antar sub-lokasi (menit), sama untuk satu bangunan; tidak ada = 60
 //   values selalu cm; units = satuan tampilan yang bukan bawaan, lihat UNITS di files.js
 //   sub = kode sub-lokasi yang diketik pengguna ("ka", "ki2"); name = bangunan + ' ' + sub ("BMK1 ka").
 //   Tanpa sub, lokasi itu bangunannya sendiri. Catatan hanya menyimpan name.
@@ -17,6 +18,7 @@
   'use strict';
 
   var DATA = ['locations', 'measurements', 'photos'];
+  var GAP = 60; // menit
   var db = null;
 
   function newId() {
@@ -126,6 +128,7 @@
         o[r.name] = { method: r.method, values: r.values };
         if (r.sub) o[r.name].sub = r.sub;
         if (r.units) o[r.name].units = r.units;
+        if (r.gap) o[r.name].gap = r.gap;
       });
       return o;
     });
@@ -160,6 +163,7 @@
 
   // base: nama bangunan; loc.sub: kode sub-lokasi; oldName: nama lengkap sebelum diubah.
   // Riwayat pengukuran ikut ke nama baru. Nama bangunan diganti untuk semua sub-lokasinya.
+  // loc.gap (bila diisi) berlaku untuk seluruh bangunan.
   // Hasil false bila nama sudah dipakai lokasi lain.
   function saveLocation(base, loc, oldName) {
     return transact(['locations', 'measurements', 'meta'], 'readwrite', function (tx, set) {
@@ -168,8 +172,10 @@
         var row = { name: fullName(base, from.sub), method: from.method, values: from.values };
         if (from.sub) row.sub = from.sub;
         if (from.units && Object.keys(from.units).length) row.units = from.units;
+        setGap(row, loc.gap || from.gap);
         return { from: to, row: row };
       }
+      function setGap(row, gap) { if (gap && gap !== GAP) row.gap = gap; else delete row.gap; }
       ls.getAll().onsuccess = function (e) {
         var rows = e.target.result;
         var old = oldName ? rows.filter(function (r) { return r.name === oldName; })[0] : null;
@@ -185,6 +191,11 @@
         set(true);
         moves.forEach(function (m) { if (m.from) ls.delete(m.from); });
         moves.forEach(function (m) { ls.put(m.row); });
+        if (loc.gap) rows.forEach(function (r) {
+          if (froms.indexOf(r.name) >= 0 || building(r.name, r.sub) !== base) return;
+          setGap(r, loc.gap);
+          ls.put(r);
+        });
         if (oldBase !== base) {
           changePins(tx, function (list) {
             return list.map(function (n) { return n === oldBase ? base : n; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
@@ -259,7 +270,7 @@
   function putLocations(rows) { return write('locations', function (s) { rows.forEach(function (r) { s.put(r); }); }); }
 
   root.KDStore = {
-    open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
+    GAP: GAP, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
