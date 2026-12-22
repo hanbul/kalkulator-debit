@@ -118,9 +118,13 @@ compute:
       - when: "h2 / h1 < 0.58"
         formula: "0.83"
       - formula: "min(1, max(0.83, -1.124 * (h2 / h1)^3 + 3.330 * (h2 / h1)^2 - 2.717 * (h2 / h1) + 1.506))"
-  - check: "a <= gateLimit * h1"
+  - check: "a <= h1"
     invalid: [a, h1]
-    message: "Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis), rumus debit tidak berlaku."
+    message: "Bukaan pintu lebih besar dari tinggi air hulu: pintu tidak menyentuh air, rumus debit tidak berlaku."
+  # hanya peringatan: debit tetap dihitung dan bisa dicatat (DECISIONS.md 0036)
+  - check: "a <= gateLimit * h1"
+    level: warning
+    message: "Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis). Debit ini hanya perkiraan."
 
   # --- h2 <= 0: pakai 1% dari h1 agar aliran bebas dapat dihitung (DECISIONS.md 0006)
   - id: h2

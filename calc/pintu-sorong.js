@@ -40,15 +40,18 @@
     if (raw.b <= 0)  return invalid(['b'], 'Lebar pintu harus lebih besar dari 0 cm.');
     if (raw.cc <= 0 || raw.cc >= 1) return invalid(['cc'], 'Koefisien kontraksi (Cc) harus di antara 0 dan 1.');
     if (raw.h2 > raw.h1) return invalid(['h2','h1'], 'Tinggi air di hilir tidak boleh lebih besar dari tinggi air di hulu.');
+    if (raw.a > raw.h1)
+      return invalid(['a','h1'], 'Bukaan pintu lebih besar dari tinggi air hulu: pintu tidak menyentuh air, rumus debit tidak berlaku.');
+    // hanya peringatan: debit tetap dihitung (DECISIONS.md 0036)
     if (raw.a > gateLimit(raw.h2 / raw.h1) * raw.h1)
-      return invalid(['a','h1'], 'Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis), rumus debit tidak berlaku.');
+      warning = 'Bukaan pintu terlalu besar terhadap tinggi air hulu (di luar batas aliran orifis). Debit ini hanya perkiraan.';
 
     var h1 = cmToM(raw.h1);
     var a  = cmToM(raw.a);
     var h2;
     if (raw.h2 <= 0) {
       h2 = MIN_TAILWATER_RATIO * h1; // h2 sangat kecil → dianggap aliran bebas
-      warning = 'Tinggi air di hilir ≤ 0, perhitungan menggunakan aliran bebas (free flow).';
+      warning = warning || 'Tinggi air di hilir ≤ 0, perhitungan menggunakan aliran bebas (free flow).';
     } else {
       h2 = cmToM(raw.h2);
     }
