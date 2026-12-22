@@ -606,7 +606,6 @@
         return {
           total: rows.reduce(function (s, r) { return s + r.ls; }, 0),
           count: rows.length,
-          newest: rows.length ? new Date(Math.max.apply(null, times)).toISOString() : '',
           problem: rows.length < names.length ? (names.length - rows.length) + ' sub-lokasi belum diukur.'
             : Math.max.apply(null, times) - Math.min.apply(null, times) > gap * 60 * 1000 ? 'Waktu ukur berbeda lebih dari ' + (gap % 60 ? showNum(gap) + ' menit' : gap / 60 + ' jam') + '.' : ''
         };
@@ -639,6 +638,15 @@
           if (!byTime) return compareNames(a, b) * flip;
           return newest[a] === newest[b] ? compareNames(a, b) : (newest[a] < newest[b] ? 1 : -1) * flip;
         });
+        // debit di daftar: terakhir | jeda (hanya yang diukur dalam jeda waktu ukur dari sekarang) | tidak
+        var show = storageGet('kd-debit') || 'terakhir', visible = Object.create(null), limit = settings.gap * 60 * 1000;
+        Object.keys(lasts).forEach(function (n) {
+          var age = Date.now() - new Date(lasts[n].t);
+          if (show === 'tidak' || (show === 'jeda' && age > limit)) return;
+          visible[n] = lasts[n];
+          // angka yang lewat jeda hilang sendiri walau layar dibiarkan terbuka
+          if (show === 'jeda') setTimeout(function () { location.reload(); }, Math.min(limit - age + 1000, 2147483647));
+        });
         if (names.pinned.length) {
           heads.push(menu.appendChild(el('div', 'menu-head', 'Disematkan')));
           names.pinned.forEach(addLocation);
@@ -650,20 +658,22 @@
         }
         names.others.forEach(addLocation);
         function addLocation(base) {
-          var points = groups[base], sum = sumOf(points, lasts, locs), many = points.length > 1;
+          var points = groups[base], sum = sumOf(points, visible, locs), many = points.length > 1;
+          var last = points.map(function (n) { return lasts[n] ? lasts[n].t : ''; }).sort().pop();
           var a = iconCard(many ? 'cabang' : locs[points[0]].method, many ? '?building=' + encodeURIComponent(base) : calcUrl(locs, points[0]));
           cards.push({ card: a.parentNode, text: points.concat(base).join('\n').toLowerCase() });
           var head = a.appendChild(el('div', 'card-row'));
           head.appendChild(el('span', '', many ? base : points[0]));
           if (sum.count && !sum.problem) head.appendChild(el('b', '', showNum(round(sum.total, 2)) + ' l/s'));
+          else if (show === 'jeda') head.appendChild(el('b', '', '–'));
           if (many) {
             a.appendChild(el('small', '', points.map(function (n) {
-              return subLabel(locs[n]) + ' ' + (lasts[n] ? showNum(round(lasts[n].ls, 1)) : '–');
+              return subLabel(locs[n]) + (show === 'tidak' ? '' : ' ' + (visible[n] ? showNum(round(visible[n].ls, 1)) : '–'));
             }).join(' · ')));
           } else {
             a.appendChild(el('small', '', methodName(locs[points[0]].method)));
           }
-          a.appendChild(el('small', '', sum.count ? when(sum.newest) : 'Belum ada pengukuran'));
+          a.appendChild(el('small', '', last ? when(last) : 'Belum ada pengukuran'));
         }
         // pencarian menurut nama bangunan atau kode sub-lokasi
         addSearch('Cari lokasi', cards, heads, 'Tidak ada lokasi yang cocok.');
@@ -672,6 +682,18 @@
         var box = useMenu('Lokasi');
         box.appendChild(el('a', 'action', 'Tambah lokasi')).href = '?new=1';
         box.appendChild(el('a', 'action secondary', 'Setelan')).href = '?settings=1';
+        var showRow = box.appendChild(el('label', ''));
+        showRow.appendChild(el('span', 'label', 'Debit di daftar'));
+        var pick = showRow.appendChild(el('select', 'field wide'));
+        [['terakhir', 'Bacaan terakhir'], ['jeda', showNum(settings.gap) + ' menit terakhir saja'], ['tidak', 'Tidak ditampilkan']].forEach(function (o) {
+          pick.appendChild(el('option', '', o[1])).value = o[0];
+        });
+        pick.id = 'show-q';
+        pick.value = show;
+        pick.addEventListener('change', function () {
+          if (!storageSet('kd-debit', pick.value)) return alert('Pilihan gagal disimpan.');
+          location.reload();
+        });
         if (Object.keys(groups).length > 1) sortMenu();
         // ketuk pilihan yang sedang dipakai: arahnya berbalik
         function sortChoice(text, order, back, value, chosen) {
@@ -1859,8 +1881,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.31',
+        version: 'v3.32',
         notes: [
+          'Debit di daftar Lokasi bisa dipilih lewat menu ⋮: bacaan terakhir, hanya dalam jeda waktu ukur, atau tidak ditampilkan',
           'Bacaan hulu bersama ditawarkan lewat tombol kecil di isian hulu, dan hanya bila bacaan terakhir di bangunan itu dari sub-lokasi lain',
           'Menu ⋮ selalu di kanan atas: di layar Lokasi (termasuk Setelan) dan di layar bangunan (lihat catatan, tambah sub-lokasi, peilschaal hulu bersama)',
           'Sub-lokasi bisa langsung diisi saat menambah lokasi, beberapa kode sekaligus dipisah koma',
