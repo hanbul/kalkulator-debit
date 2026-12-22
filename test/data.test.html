@@ -110,8 +110,8 @@
       eq('sub: lokasi lama digabung', (await S.locations())['LAMA ka'].sub, 'ka');
       // setelan umum
       eq('setelan: awal', await S.settings(), { gap: 60, by: '' });
-      await S.saveSettings({ gap: 30 });
-      eq('setelan: tersimpan', await S.settings(), { gap: 30, by: '' });
+      await S.saveSettings({ gap: 30, by: 'Budi; "A"' });
+      eq('setelan: tersimpan', await S.settings(), { gap: 30, by: 'Budi; "A"' });
       await S.saveLocation('J1', point('', '1'), null);
       await S.saveLocation('J1', point('ka', '2'), null);
       await S.saveLocation('J2', point('ka', '2'), 'J1 ka');
@@ -149,12 +149,13 @@
     async function testExport(methods) {
       eq('crc32 nilai baku', F.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
       const text = F.logCsv([rec(), rec({ loc: 'A;"B"', warn: ['x', 'y'], recalc: 5, photo: 'p1' })], methods, {}).split('\r\n');
-      eq('CSV judul', text[0], '\ufeffwaktu;lokasi;sub_lokasi;metode;parameter;Q (l/s);cara_baca;foto;keterangan');
-      eq('CSV baris', text[1], '2026-12-22 14:05:33;BMK1;;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;;Bebas');
+      eq('CSV judul', text[0], '\ufeffwaktu;lokasi;sub_lokasi;metode;parameter;Q (l/s);cara_baca;foto;keterangan;pengamat');
+      eq('CSV baris', text[1], '2026-12-22 14:05:33;BMK1;;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;;Bebas;');
       eq('CSV tanda kutip, peringatan, foto', text[2],
-        '2026-12-22 14:05:33;"A;""B""";;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;foto/p1.jpg;Bebas | x | y | Q tidak cocok: hitung ulang 5,00 l/s');
+        '2026-12-22 14:05:33;"A;""B""";;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;foto/p1.jpg;Bebas | x | y | Q tidak cocok: hitung ulang 5,00 l/s;');
       const edited = rec({ edited: new Date(2026, 11, 23, 8, 0, 1).toISOString() });
-      log(F.logCsv([edited], methods, {}).includes(';Bebas | Diubah 2026-12-23 08:00:01\r\n'), 'CSV: tanda diubah');
+      log(F.logCsv([edited], methods, {}).includes(';Bebas | Diubah 2026-12-23 08:00:01;\r\n'), 'CSV: tanda diubah');
+      log(F.logCsv([rec({ by: 'Budi; S' })], methods, {}).endsWith(';Bebas;"Budi; S"\r\n'), 'CSV: nama pengamat');
       eq('CSV lokasi', F.locationsCsv(oldData.locations, methods), '\ufefflokasi;sub_lokasi;metode;parameter\r\nBMK1;;pintu-sorong@1.0;b_cm=150|cc=0.61\r\n');
       const sheet = new TextDecoder().decode(await bytes(F.logXlsx([rec({ loc: 'A & <B>' })], methods, {})));
       const serial = Date.UTC(2026, 11, 22, 14, 5, 33) / 864e5 + 25569;
@@ -176,7 +177,7 @@
       // cadangan -> basis data kosong -> cadangan: isi harus sama
       const locs = { BMK1: oldData.locations.BMK1, 'V "3"; é': { method: 'debit-umum', values: { h0: '0', C: '2', a: '1.5' } } };
       const umum = rec({ id: 'id-2', loc: '', m: 'debit-umum', in: { h1: '25', h0: '0', C: '2', a: '1.5' }, Q: 0.25, ls: 250, note: '', photo: 'p1', t: '2026-12-01T01:00:00.000Z' });
-      const wrongQ = rec({ id: 'id-3', ls: 5, edited: '2026-12-05T01:00:00.000Z', t: '2026-12-02T01:00:00.000Z' });
+      const wrongQ = rec({ id: 'id-3', by: 'Budi; S', ls: 5, edited: '2026-12-05T01:00:00.000Z', t: '2026-12-02T01:00:00.000Z' });
       const future = rec({ id: 'id-4', ver: '9.9', t: '2026-12-03T01:00:00.000Z' });
       const photo = { id: 'p1', type: 'image/jpeg', blob: new Blob([new Uint8Array([1, 2, 3, 250])], { type: 'image/jpeg' }) };
       const data = { locations: locs, measurements: [umum, wrongQ, future, rec()], photos: [photo] };

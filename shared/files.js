@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  var LOG_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'parameter', 'Q (l/s)', 'cara_baca', 'foto', 'keterangan'];
+  var LOG_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'parameter', 'Q (l/s)', 'cara_baca', 'foto', 'keterangan', 'pengamat'];
   var LOC_HEADER = ['lokasi', 'sub_lokasi', 'metode', 'parameter'];
 
   function utf8(text) { return new TextEncoder().encode(text); }
@@ -160,7 +160,7 @@
   // locs: daftar lokasi, untuk memisahkan "BMK1 ka" menjadi BMK1 dan ka
   function logRow(r, methods, locs) {
     var sub = subOf(locs, r.loc);
-    return [new Date(r.t), root.KDStore.building(r.loc, sub), sub, r.m + '@' + r.ver, packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r)];
+    return [new Date(r.t), root.KDStore.building(r.loc, sub), sub, r.m + '@' + r.ver, packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r), r.by || ''];
   }
 
   // ----- CSV: pemisah kolom ";", desimal selalu titik, tanpa pemisah ribuan
@@ -453,6 +453,7 @@
           read: typeof r.read === 'string' ? r.read : 'manual', photo: typeof r.photo === 'string' ? r.photo : null
         };
         if (isTime(r.edited)) row.edited = r.edited;
+        if (typeof r.by === 'string' && r.by) row.by = r.by;
         var check = recalculate(row, methods);
         if (check === 'beda') out.different++;
         if (check === 'lewat') out.unchecked++;

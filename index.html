@@ -568,6 +568,15 @@
         $('backBtn').hidden = $('form').hidden = $('actions').hidden = false;
         var form = $('form'), gapInput = numberInput('set-gap', settings.gap);
         form.appendChild(row({ label: 'Jeda waktu ukur' }, gapInput, 'Dalam jeda ini, pengukuran antar sub-lokasi dianggap bersamaan: debitnya dijumlahkan, dan bacaan hulu bersama ditawarkan.', 'menit'));
+        var byInput = el('input', 'field wide');
+        byInput.type = 'text';
+        byInput.id = 'set-by';
+        byInput.maxLength = 60;
+        byInput.value = settings.by;
+        var byLabel = form.appendChild(el('label', ''));
+        byLabel.appendChild(el('span', 'label', 'Nama pengamat (boleh kosong)'));
+        byLabel.appendChild(byInput);
+        byLabel.appendChild(el('span', 'hint', 'Ditulis di setiap catatan baru, termasuk di Excel, CSV, dan cadangan. Catatan lama tidak berubah.'));
         form.addEventListener('input', function (e) {
           e.target.classList.remove('invalid');
           $('notif').hidden = true;
@@ -579,7 +588,7 @@
           var gap = parseFloat(readNum(gapInput.value));
           gapInput.classList.toggle('invalid', !(gap >= 1));
           if (!(gap >= 1)) return notify('Isi jeda waktu ukur dengan angka, paling sedikit 1 menit.', 'error');
-          KDStore.saveSettings({ gap: gap }).then(function () { location.replace('./index.html'); }, function (e) {
+          KDStore.saveSettings({ gap: gap, by: byInput.value.trim().replace(/\s+/g, ' ') }).then(function () { location.replace('./index.html'); }, function (e) {
             notify('GAGAL disimpan: ' + saveError(e) + '.', 'error');
           });
         });
@@ -897,6 +906,7 @@
             line('Debit', showNum(round(r.ls, 2)) + ' l/s');
             line('Waktu', new Date(r.t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' }));
             if (r.edited) line('Diubah', new Date(r.edited).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }));
+            if (r.by) line('Pengamat', r.by);
             line('Metode', methodName(r.m) + ' (versi ' + r.ver + ')');
             var vars = {};
             KDFiles.allVars(method).forEach(function (v) { vars[v.id] = v; });
@@ -1078,6 +1088,7 @@
                 note: typeof res.flowType === 'string' ? res.flowType : '', warn: res.warnings, read: r.read, photo: r.photo,
                 edited: new Date().toISOString()
               };
+              if (r.by) changed.by = r.by;
               message = { text: ['Sebelumnya ' + showNum(round(r.ls, 2)) + ' l/s'].concat(gaugeText || [], res.warnings).join('\n'), kind: res.warnings.length ? 'warn' : '' };
             }
             $('resultValue').textContent = changed ? showNum(round(changed.ls, 2)) : '----';
@@ -1544,6 +1555,7 @@
             in: current.values, Q: res.Q, ls: res.litersPerSecond,
             note: typeof res.flowType === 'string' ? res.flowType : '', warn: res.warnings, read: 'manual', photo: null
           };
+          if (settings.by) entry.by = settings.by;
           busy = true;
           KDStore.addMeasurement(entry).then(function () {
             recorded = { sig: sig, at: Date.now(), id: entry.id };
@@ -1814,8 +1826,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.27',
+        version: 'v3.28',
         notes: [
+          'Nama pengamat bisa diisi di Setelan dan ikut di setiap catatan baru, Excel, CSV, dan cadangan',
           'Tombol Setelan di kanan atas: satu jeda waktu ukur untuk semua lokasi. Jeda per bangunan tidak dipakai lagi, mohon isi ulang bila bukan 60 menit',
           'Debit Umum: koreksi peilschaal miring, dan titik nol (h0) kini di bagian Koreksi peilschaal seperti metode lain',
           'Peilschaal hulu bisa dipakai bersama dalam satu bangunan (atur lewat Ubah lokasi): bacaan hulu yang baru dicatat ditawarkan di sub-lokasi lain',
