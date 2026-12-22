@@ -500,11 +500,20 @@
             body.appendChild(extra);
           }
           if (method.reference) {
-            var a = document.createElement('a');
-            a.href = method.reference;
-            a.textContent = 'Referensi lengkap';
-            a.target = '_blank';
-            body.appendChild(a);
+            var ref = document.createElement('p');
+            ref.appendChild(document.createTextNode('Sumber: '));
+            // kutipan teks; bagian yang berupa URL dijadikan tautan
+            String(method.reference).split(/(https:\/\/\S+)/).forEach(function (part) {
+              if (/^https:\/\//.test(part)) {
+                var a = document.createElement('a');
+                a.href = part;
+                a.textContent = part;
+                a.target = '_blank';
+                a.rel = 'noopener';
+                ref.appendChild(a);
+              } else ref.appendChild(document.createTextNode(part));
+            });
+            body.appendChild(ref);
           }
           if (supportsDialog) infoDialog.showModal(); else infoDialog.setAttribute('open', '');
         });
@@ -535,9 +544,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v2.5',
+        version: 'v2.6',
         notes: [
-          'Perbaikan: tombol Reset tidak lagi menghapus dimensi lokasi yang tersimpan'
+          'Perbaikan: sumber rumus pada dialog informasi kini tampil dengan benar'
         ]
       };
 
