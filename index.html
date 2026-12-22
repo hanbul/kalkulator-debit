@@ -553,6 +553,7 @@
               tr.appendChild(el('td', '', showNum(round(r.ls, 2))));
               var text = tr.appendChild(el('td', '', methodName(r.m).replace(/^Debit /, '')));
               if (r.warn.length || r.recalc !== undefined) text.appendChild(el('small', 'warn-text', 'Ada peringatan'));
+              if (r.edited) text.appendChild(el('small', '', 'Diubah'));
               onLongPress(tr, function () { showRecord(r); });
             });
             shown = Math.min(upTo, chosen.length);
@@ -586,6 +587,7 @@
             }
             line('Debit', showNum(round(r.ls, 2)) + ' l/s');
             line('Waktu', new Date(r.t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' }));
+            if (r.edited) line('Diubah', new Date(r.edited).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }));
             line('Metode', methodName(r.m) + ' (versi ' + r.ver + ')');
             var vars = {};
             KDFiles.methodVars(method).forEach(function (v) { vars[v.id] = v; });
@@ -669,6 +671,8 @@
           });
           chainEnter(vars.map(function (v) { return inputs[v.id]; }));
 
+          var start = {};
+          vars.forEach(function (v) { start[v.id] = readNum(inputs[v.id].value); });
           var changed = null; // catatan baru bila semua isian sah
           var message;
           function recalc() {
@@ -690,7 +694,8 @@
               changed = {
                 id: r.id, t: time.value === startTime ? r.t : date.toISOString(), loc: r.loc, m: r.m, ver: r.ver,
                 in: values, Q: res.Q, ls: res.litersPerSecond,
-                note: typeof res.flowType === 'string' ? res.flowType : '', warn: res.warnings, read: r.read, photo: r.photo
+                note: typeof res.flowType === 'string' ? res.flowType : '', warn: res.warnings, read: r.read, photo: r.photo,
+                edited: new Date().toISOString()
               };
               message = { text: ['Sebelumnya ' + showNum(round(r.ls, 2)) + ' l/s'].concat(res.warnings).join('\n'), kind: res.warnings.length ? 'warn' : '' };
             }
@@ -704,6 +709,9 @@
           $('primaryBtn').textContent = 'Simpan';
           $('primaryBtn').addEventListener('click', function () {
             if (!changed) return notify(message.text, 'error');
+            // disimpan tanpa perubahan: catatan tetap apa adanya, tanpa tanda "diubah"
+            var same = changed.t === r.t && vars.every(function (v) { return changed.in[v.id] === start[v.id]; });
+            if (same) return location.replace(back);
             KDStore.updateMeasurement(changed).then(function () { location.replace(back); }, function (e) {
               notify('GAGAL disimpan: ' + saveError(e) + '. Catatan lama tidak berubah.', 'error');
             });
@@ -1229,10 +1237,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.7',
+        version: 'v3.8',
         notes: [
-          'Perbaikan tampilan di iPhone: tombol Hapus lokasi tidak lagi menutupi isian, isian tanggal pas di layar',
-          'Ikon update tetap muncul setelah pindah layar; nomor versi tampil di beranda'
+          'Catatan yang diubah diberi tanda "Diubah" beserta waktunya, juga di Excel, CSV, dan cadangan'
         ]
       };
 

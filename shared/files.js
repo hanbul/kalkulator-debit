@@ -31,10 +31,11 @@
 
   function photoFile(id) { return id ? 'foto/' + id + '.jpg' : ''; }
 
-  // keterangan: kondisi aliran, peringatan, dan hasil hitung ulang yang berbeda
+  // keterangan: kondisi aliran, peringatan, hasil hitung ulang yang berbeda, tanda diubah
   function remarks(r) {
     var list = (r.note ? [r.note] : []).concat(r.warn || []);
     if (r.recalc !== undefined) list.push(recalcText(r));
+    if (r.edited) list.push('Diubah ' + localTime(new Date(r.edited)));
     return list.join(' | ');
   }
   function recalcText(r) {
@@ -295,6 +296,8 @@
     return 'beda';
   }
 
+  function isTime(t) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(t) && !isNaN(new Date(t)); }
+
   // cadangan .zip -> { from, to, locations, measurements, photos, skipped: [teks], different, unchecked }
   function readBackup(bytes, methods) {
     return unzip(bytes).then(function (files) {
@@ -316,7 +319,7 @@
       (Array.isArray(json.measurements) ? json.measurements : []).forEach(function (r, i) {
         var values = isObject(r) ? readValues(r.in) : null;
         var ok = values && typeof r.id === 'string' && r.id && !seen[r.id] && typeof r.m === 'string' && typeof r.ver === 'string' &&
-          typeof r.loc === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(r.t) && !isNaN(new Date(r.t));
+          typeof r.loc === 'string' && isTime(r.t);
         if (!ok) return out.skipped.push('Catatan ke-' + (i + 1) + (isObject(r) && r.t ? ' (' + r.t + ')' : '') + ': isi tidak benar');
         seen[r.id] = true;
         var row = {
@@ -324,6 +327,7 @@
           note: typeof r.note === 'string' ? r.note : '', warn: textList(r.warn),
           read: typeof r.read === 'string' ? r.read : 'manual', photo: typeof r.photo === 'string' ? r.photo : null
         };
+        if (isTime(r.edited)) row.edited = r.edited;
         var check = recalculate(row, methods);
         if (check === 'beda') out.different++;
         if (check === 'lewat') out.unchecked++;
