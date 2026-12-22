@@ -460,7 +460,8 @@
         }
 
         $('resetBtn').addEventListener('click', function () {
-          vars.forEach(function (v) { inputs[v.id].value = v.default !== undefined ? v.default : 0; });
+          // hanya bacaan; dimensi/lokasi tersimpan tidak boleh ikut terhapus
+          (method.variables.dynamic || []).forEach(function (v) { inputs[v.id].value = v.default !== undefined ? v.default : 0; });
           recalc();
         });
 
@@ -534,9 +535,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v2.4',
+        version: 'v2.5',
         notes: [
-          'Pintu sorong: batas bukaan pintu kini mengikuti rasio h2/h1 (Alminagorta & Merkley 2009), dibatasi 0,83–1 (bukaan pintu tidak boleh melebihi tinggi air hulu)'
+          'Perbaikan: tombol Reset tidak lagi menghapus dimensi lokasi yang tersimpan'
         ]
       };
 
