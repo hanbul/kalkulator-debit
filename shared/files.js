@@ -315,7 +315,7 @@
         format: 'kalkulator-debit', version: 1, created: new Date().toISOString(),
         from: options.from || '', to: options.to || '',
         locations: Object.keys(data.locations).map(function (name) {
-          return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub, units: data.locations[name].units, gap: data.locations[name].gap, sharedH1: data.locations[name].sharedH1 };
+          return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub, units: data.locations[name].units, sharedH1: data.locations[name].sharedH1 };
         }),
         measurements: rows,
         photos: photos.map(function (p) { return { id: p.id, type: p.type, file: photoFile(p.id) }; })
@@ -436,7 +436,6 @@
         var loc = { name: l.name, method: l.method, values: values };
         if (typeof l.sub === 'string' && l.sub && l.name.length > l.sub.length + 1 && l.name.slice(-l.sub.length - 1) === ' ' + l.sub) loc.sub = l.sub;
         if (readUnits(l.units)) loc.units = readUnits(l.units);
-        if (typeof l.gap === 'number' && l.gap >= 1 && isFinite(l.gap)) loc.gap = l.gap;
         if (l.sharedH1 === true) loc.sharedH1 = true;
         out.locations.push(loc);
       });
@@ -534,8 +533,7 @@
       if (error) return { name: name, error: error };
       var loc = { name: name, method: m.id, values: values };
       if (sub) loc.sub = sub;
-      if (locs && locs[name] && locs[name].units) loc.units = locs[name].units; // satuan tampilan, jeda, dan hulu bersama tidak ada di CSV
-      if (locs && locs[name] && locs[name].gap) loc.gap = locs[name].gap;
+      if (locs && locs[name] && locs[name].units) loc.units = locs[name].units; // satuan tampilan dan hulu bersama tidak ada di CSV
       if (locs && locs[name] && locs[name].sharedH1) loc.sharedH1 = true;
       return loc;
     });
@@ -543,7 +541,7 @@
 
   function sameLocation(a, b) {
     var va = withDefaults(a.values), vb = withDefaults(b.values), ka = Object.keys(va);
-    return a.method === b.method && (a.sub || '') === (b.sub || '') && unitsText(a.units) === unitsText(b.units) && (a.gap || 0) === (b.gap || 0) && !a.sharedH1 === !b.sharedH1 && ka.length === Object.keys(vb).length && ka.every(function (k) {
+    return a.method === b.method && (a.sub || '') === (b.sub || '') && unitsText(a.units) === unitsText(b.units) && !a.sharedH1 === !b.sharedH1 && ka.length === Object.keys(vb).length && ka.every(function (k) {
       return readNum(va[k]) === readNum(vb[k]) || parseFloat(va[k]) === parseFloat(vb[k]);
     });
   }

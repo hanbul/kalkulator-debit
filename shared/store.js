@@ -1,7 +1,7 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
-// locations:    { name, method, values, sub?, units?, gap? }
-//   gap = jeda waktu ukur antar sub-lokasi (menit), sama untuk satu bangunan; tidak ada = 60
+// locations:    { name, method, values, sub?, units?, sharedH1? }
+//   sharedH1 = peilschaal hulu dipakai bersama, sama untuk satu bangunan
 //   values selalu cm; units = satuan tampilan yang bukan bawaan, lihat UNITS di files.js
 //   sub = kode sub-lokasi yang diketik pengguna ("ka", "ki2"); name = bangunan + ' ' + sub ("BMK1 ka").
 //   Tanpa sub, lokasi itu bangunannya sendiri. Catatan hanya menyimpan name.
@@ -13,7 +13,8 @@
 //   recalc = Q hasil hitung ulang (l/s), hanya bila berbeda saat impor;
 //   edited = waktu terakhir catatan diubah, hanya bila pernah diubah
 // photos:       { id, type, blob } — disiapkan untuk fase 6
-// meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama bangunan yang disematkan, berurutan
+// meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama bangunan yang disematkan, berurutan;
+//               'settings': setelan aplikasi { gap, by }
 (function (root) {
   'use strict';
 
@@ -128,7 +129,6 @@
         o[r.name] = { method: r.method, values: r.values };
         if (r.sub) o[r.name].sub = r.sub;
         if (r.units) o[r.name].units = r.units;
-        if (r.gap) o[r.name].gap = r.gap;
         if (r.sharedH1) o[r.name].sharedH1 = true;
       });
       return o;
@@ -164,7 +164,7 @@
 
   // base: nama bangunan; loc.sub: kode sub-lokasi; oldName: nama lengkap sebelum diubah.
   // Riwayat pengukuran ikut ke nama baru. Nama bangunan diganti untuk semua sub-lokasinya.
-  // loc.gap dan loc.sharedH1 (bila diisi) berlaku untuk seluruh bangunan.
+  // loc.sharedH1 (bila diisi) berlaku untuk seluruh bangunan.
   // Hasil false bila nama sudah dipakai lokasi lain.
   function saveLocation(base, loc, oldName) {
     return transact(['locations', 'measurements', 'meta'], 'readwrite', function (tx, set) {
@@ -173,11 +173,9 @@
         var row = { name: fullName(base, from.sub), method: from.method, values: from.values };
         if (from.sub) row.sub = from.sub;
         if (from.units && Object.keys(from.units).length) row.units = from.units;
-        setGap(row, loc.gap || from.gap);
         setShared(row, loc.sharedH1 === undefined ? from.sharedH1 : loc.sharedH1);
         return { from: to, row: row };
       }
-      function setGap(row, gap) { if (gap && gap !== GAP) row.gap = gap; else delete row.gap; }
       function setShared(row, on) { if (on) row.sharedH1 = true; else delete row.sharedH1; }
       ls.getAll().onsuccess = function (e) {
         var rows = e.target.result;
@@ -194,10 +192,9 @@
         set(true);
         moves.forEach(function (m) { if (m.from) ls.delete(m.from); });
         moves.forEach(function (m) { ls.put(m.row); });
-        if (loc.gap || loc.sharedH1 !== undefined) rows.forEach(function (r) {
+        if (loc.sharedH1 !== undefined) rows.forEach(function (r) {
           if (froms.indexOf(r.name) >= 0 || building(r.name, r.sub) !== base) return;
-          if (loc.gap) setGap(r, loc.gap);
-          if (loc.sharedH1 !== undefined) setShared(r, loc.sharedH1);
+          setShared(r, loc.sharedH1);
           ls.put(r);
         });
         if (oldBase !== base) {
@@ -245,6 +242,18 @@
     var s = tx.objectStore('meta');
     s.get('pins').onsuccess = function (e) { if (e.target.result) s.put({ k: 'pins', v: change(e.target.result.v) }); };
   }
+
+  // setelan aplikasi di ponsel ini: { gap: jeda waktu ukur (menit), by: nama pengamat }. Tidak ikut cadangan
+  function settings() {
+    return transact(['meta'], 'readonly', function (tx, set) {
+      tx.objectStore('meta').get('settings').onsuccess = function (e) {
+        var v = e.target.result ? e.target.result.v : {};
+        set({ gap: v.gap || GAP, by: v.by || '' });
+      };
+    });
+  }
+  function saveSettings(v) { return write('meta', function (s) { s.put({ k: 'settings', v: v }); }); }
+
   function addMeasurement(row) { return write('measurements', function (s) { s.add(row); }); }
   function removeMeasurement(id) { return write('measurements', function (s) { s.delete(id); }); }
   // mengganti isi catatan yang sudah ada; gagal bila catatan itu sudah dihapus
@@ -274,7 +283,7 @@
   function putLocations(rows) { return write('locations', function (s) { rows.forEach(function (r) { s.put(r); }); }); }
 
   root.KDStore = {
-    GAP: GAP, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
+    settings: settings, saveSettings: saveSettings, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,

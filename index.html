@@ -209,6 +209,9 @@
           <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"></circle>
         </svg>
       </button>
+      <a class="icon-btn" id="settingsBtn" href="?settings=1" aria-label="Setelan" title="Setelan" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path><circle cx="16" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="2"></circle><circle cx="8" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2"></circle></svg>
+      </a>
       <button class="icon-btn" id="menuBtn" aria-label="Menu" title="Menu" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="12" cy="5" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="12" cy="19" r="2"></circle></g></svg>
       </button>
@@ -480,6 +483,7 @@
       function useTabs(current) {
         useFixedLayout();
         $('backBtn').hidden = true;
+        $('settingsBtn').hidden = false;
         $('menu').hidden = false;
         $('menu').classList.add('tab-screen');
         var bar = $('tabs');
@@ -556,13 +560,33 @@
       }
       function subLabel(loc) { return loc.sub || 'utama'; }
       function calcUrl(locs, name) { return '?m=' + encodeURIComponent(locs[name].method) + '&loc=' + encodeURIComponent(name); }
-      // jeda waktu ukur (menit) yang masih boleh dijumlahkan di satu bangunan
-      function gapOf(names, locs) {
-        return names.map(function (n) { return locs[n].gap; }).filter(Boolean)[0] || KDStore.GAP;
+      // ----- setelan umum: { gap, by }, dibaca sebelum layar apa pun ditampilkan
+      var settings;
+      function showSettings() {
+        setTitle('Setelan', 'Berlaku untuk semua lokasi di ponsel ini');
+        useFixedLayout();
+        $('backBtn').hidden = $('form').hidden = $('actions').hidden = false;
+        var form = $('form'), gapInput = numberInput('set-gap', settings.gap);
+        form.appendChild(row({ label: 'Jeda waktu ukur' }, gapInput, 'Dalam jeda ini, pengukuran antar sub-lokasi dianggap bersamaan: debitnya dijumlahkan, dan bacaan hulu bersama ditawarkan.', 'menit'));
+        form.addEventListener('input', function (e) {
+          e.target.classList.remove('invalid');
+          $('notif').hidden = true;
+        });
+        $('secondaryBtn').textContent = 'Batal';
+        $('secondaryBtn').addEventListener('click', function () { location.replace('./index.html'); });
+        $('primaryBtn').textContent = 'Simpan';
+        $('primaryBtn').addEventListener('click', function () {
+          var gap = parseFloat(readNum(gapInput.value));
+          gapInput.classList.toggle('invalid', !(gap >= 1));
+          if (!(gap >= 1)) return notify('Isi jeda waktu ukur dengan angka, paling sedikit 1 menit.', 'error');
+          KDStore.saveSettings({ gap: gap }).then(function () { location.replace('./index.html'); }, function (e) {
+            notify('GAGAL disimpan: ' + saveError(e) + '.', 'error');
+          });
+        });
       }
       // jumlah debit satu bangunan. problem: alasan jumlah itu belum bisa dipegang, '' bila bisa
       function sumOf(names, lasts, locs) {
-        var gap = gapOf(names, locs);
+        var gap = settings.gap;
         var rows = names.map(function (n) { return lasts[n]; }).filter(function (r) { return r && typeof r.ls === 'number'; });
         var times = rows.map(function (r) { return +new Date(r.t); });
         return {
@@ -1202,7 +1226,6 @@
           return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
         }).concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–'))
           .concat(KDFiles.unitsText(from.units) === KDFiles.unitsText(to.units) ? [] : 'satuan: ' + KDFiles.unitsText(to.units))
-          .concat((from.gap || KDStore.GAP) === (to.gap || KDStore.GAP) ? [] : 'jeda waktu ukur ' + showNum(from.gap || KDStore.GAP) + ' → ' + showNum(to.gap || KDStore.GAP) + ' menit')
           .concat(!from.sharedH1 === !to.sharedH1 ? [] : 'bacaan hulu bersama: ' + (to.sharedH1 ? 'aktif' : 'mati')).join(', ');
       }
 
@@ -1359,7 +1382,7 @@
           spot.hidden = true;
           lastOf(points.filter(function (n) { return n !== locName; })).then(function (lasts) {
             var from = Object.keys(lasts).map(function (n) { return lasts[n]; })
-              .filter(function (r) { return r.in.h1 && Date.now() - new Date(r.t) <= gapOf(points, locs) * 60 * 1000; })
+              .filter(function (r) { return r.in.h1 && Date.now() - new Date(r.t) <= settings.gap * 60 * 1000; })
               .sort(function (a, b) { return a.t < b.t ? 1 : -1; })[0];
             if (!from) return;
             var minutes = Math.max(0, Math.round((Date.now() - new Date(from.t)) / 60000)), value = shown(v, from.in.h1);
@@ -1612,10 +1635,8 @@
         }
 
         // pengaturan bangunan: hanya berguna bila ada beberapa sub-lokasi
-        var gapInput = null, sharedInput = null;
+        var sharedInput = null;
         if (others.length) {
-          gapInput = numberInput('loc-gap', gapOf(others.concat(existing ? editName : []), locs));
-          form.appendChild(row({ label: 'Jeda waktu ukur' }, gapInput, 'Debit sub-lokasi dijumlahkan bila waktu ukurnya tidak berbeda lebih dari ini. Berlaku untuk semua sub-lokasi.', 'menit'));
           var shared = form.appendChild(el('label', 'check-row'));
           sharedInput = shared.appendChild(el('input'));
           sharedInput.type = 'checkbox';
@@ -1724,12 +1745,6 @@
           subInput.classList.toggle('invalid', !!parent && !sub);
           if (parent && !sub) return notify('Isi kode sub-lokasi, misalnya ka.', 'error');
           var full = KDStore.fullName(name, sub);
-          var gap = existing && existing.gap;
-          if (gapInput) {
-            gap = parseFloat(readNum(gapInput.value));
-            gapInput.classList.toggle('invalid', !(gap >= 1));
-            if (!(gap >= 1)) return notify('Isi jeda waktu ukur dengan angka, paling sedikit 1 menit.', 'error');
-          }
           var values = {}, wrong = [];
           KDFiles.locationVars(method).forEach(function (v) {
             var n = readNum(KDFiles.convert(inputs[v.id].value, unitOf(v), 'cm'));
@@ -1745,7 +1760,7 @@
           }
 
           // ganti nama: riwayat pengukuran ikut ke nama baru
-          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, units: KDFiles.readUnits(units), gap: gap, sharedH1: sharedInput ? sharedInput.checked : existing ? existing.sharedH1 : undefined }, existing ? editName : null).then(function (free) {
+          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, units: KDFiles.readUnits(units), sharedH1: sharedInput ? sharedInput.checked : existing ? existing.sharedH1 : undefined }, existing ? editName : null).then(function (free) {
             if (!free) {
               (sub ? subInput : nameInput).classList.add('invalid');
               return notify('"' + full + '" sudah ada. Pakai nama atau kode lain.', 'error');
@@ -1774,8 +1789,12 @@
       KDStore.open().then(function () {
         // minta browser tidak menghapus data saat ruang ponsel menipis
         if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+        return KDStore.settings();
+      }).then(function (saved) {
+        settings = saved;
         return fetchYaml('./methods/index.yaml');
       }).then(function (index) {
+        if (params.get('settings')) return showSettings();
         if (params.get('edit') || params.get('new')) return showLocationForm(index, params);
         if (params.get('building')) return showBuilding(index, params.get('building'));
         if (params.get('sort')) return showSort();
@@ -1795,8 +1814,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.26',
+        version: 'v3.27',
         notes: [
+          'Tombol Setelan di kanan atas: satu jeda waktu ukur untuk semua lokasi. Jeda per bangunan tidak dipakai lagi, mohon isi ulang bila bukan 60 menit',
           'Debit Umum: koreksi peilschaal miring, dan titik nol (h0) kini di bagian Koreksi peilschaal seperti metode lain',
           'Peilschaal hulu bisa dipakai bersama dalam satu bangunan (atur lewat Ubah lokasi): bacaan hulu yang baru dicatat ditawarkan di sub-lokasi lain',
           'Isian kemiringan peilschaal lebih jelas: perbandingan 1 : angka, tanpa satuan',
@@ -1805,7 +1825,6 @@
           'Grafik debit: judul sumbu "Debit (l/s)"',
           'Isian yang belum dicatat tidak lagi hilang saat pindah ke sub-lokasi lain',
           'Pintu sorong: pintu tertutup (bukaan 0) bisa dicatat dengan debit 0',
-          'Jeda waktu ukur antar sub-lokasi bisa diatur per bangunan lewat Ubah lokasi (awalnya 60 menit)',
           'Riwayat per lokasi: grafik debit terhadap waktu di atas tabel catatan, dibuka dari menu ⋮ di layar ukur. Catatan bisa disaring per sub-lokasi dan waktu',
           'Satuan bisa dipilih per lokasi lewat Ubah lokasi: cm atau m, l/s atau m³/s. Catatan, Excel, dan CSV tetap cm dan l/s',
           'Tampilan baru: tab Lokasi, Hitung cepat, dan Data di bawah layar, dengan pencarian lokasi dan ikon',

@@ -108,15 +108,13 @@
       await S.saveLocation('LAMA ka', point('', '5'), null);
       await S.saveLocation('LAMA', point('ka', '5'), 'LAMA ka');
       eq('sub: lokasi lama digabung', (await S.locations())['LAMA ka'].sub, 'ka');
-      // jeda waktu ukur: satu nilai untuk seluruh bangunan
-      const gaps = async () => Object.values(await S.locations()).filter(l => l.gap).map(l => [l.sub || '', l.gap]).sort();
+      // setelan umum
+      eq('setelan: awal', await S.settings(), { gap: 60, by: '' });
+      await S.saveSettings({ gap: 30 });
+      eq('setelan: tersimpan', await S.settings(), { gap: 30, by: '' });
       await S.saveLocation('J1', point('', '1'), null);
-      await S.saveLocation('J1', { ...point('ka', '2'), gap: 30 }, null);
-      eq('jeda: berlaku untuk semua sub-lokasi', await gaps(), [['', 30], ['ka', 30]]);
-      await S.saveLocation('J2', { ...point('ka', '2'), gap: 90 }, 'J1 ka');
-      eq('jeda: ikut ganti nama bangunan', await gaps(), [['', 90], ['ka', 90]]);
-      await S.saveLocation('J2', { ...point('', '1'), gap: 60 }, 'J2');
-      eq('jeda: kembali ke 60 menit', await gaps(), []);
+      await S.saveLocation('J1', point('ka', '2'), null);
+      await S.saveLocation('J2', point('ka', '2'), 'J1 ka');
       // peilschaal hulu bersama: satu pilihan untuk seluruh bangunan
       const shared = async () => Object.entries(await S.locations()).filter(([n]) => /^J\d/.test(n)).map(([, l]) => [l.sub || '', !!l.sharedH1]).sort();
       eq('hulu bersama: awalnya mati', await shared(), [['', false], ['ka', false]]);
@@ -314,9 +312,8 @@
       eq('satuan: hanya yang dikenal dan bukan bawaan', [F.readUnits({ level: 'm', size: 'cm', q: 'kaki' }), F.readUnits({ level: 'cm' }), F.readUnits(null)], [{ level: 'm' }, undefined, undefined]);
       log(F.rangeWarning(ps, {}, { h1: '150' }, m).includes('1,5 m di luar batas wajar lokasi ini (0 s.d. 1 m)'), 'satuan: peringatan batas');
       eq('satuan: teks koreksi', F.gaugeText({ h1: '105', h1_nol: '5' }, m), 'Setelah koreksi peilschaal: hulu 1 m');
-      const unitLocs = { U1: { method: 'pintu-sorong', values: { b: '150', cc: '0.61' }, units: m, gap: 30, sharedH1: true } };
+      const unitLocs = { U1: { method: 'pintu-sorong', values: { b: '150', cc: '0.61' }, units: m, sharedH1: true } };
       const unitBack = await F.readBackup(await bytes(await F.backup({ locations: unitLocs, measurements: [], photos: [] }, methods, {})), methods);
-      eq('jeda: ikut cadangan', unitBack.locations[0].gap, 30);
       eq('hulu bersama: ikut cadangan', unitBack.locations[0].sharedH1, true);
       eq('satuan: ikut cadangan, isi tetap cm', [unitBack.locations[0].units, unitBack.locations[0].values.b], [m, '150']);
       const unitCsv = F.locationsCsv(unitLocs, methods);
