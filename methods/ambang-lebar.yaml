@@ -4,6 +4,7 @@
 # h1 dan h2 diukur TERHADAP PUNCAK AMBANG, bukan dasar saluran.
 # Persamaan S adalah regresi nomogram batas modular (bukan persamaan baku standar).
 id: ambang-lebar
+version: "1.0"  # naikkan bila rumus atau konstanta berubah; dicatat di setiap pengukuran
 name: Debit Ambang Lebar
 description: >
   Menghitung debit ambang lebar persegi (SNI 8137:2015 / ISO 3846:2008).

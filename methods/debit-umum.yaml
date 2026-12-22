@@ -3,6 +3,7 @@
 # diketahui dari kalibrasi atau literatur. h0 = bacaan datum (titik nol
 # efektif papan duga); tinggi efektif h = h1 − h0 dalam meter.
 id: debit-umum
+version: "1.0"  # naikkan bila rumus atau konstanta berubah; dicatat di setiap pengukuran
 name: Debit Umum (Q = C·h^a)
 description: >
   Persamaan pelimpah umum Q = C·h^a dengan h = (h1 − h0) dalam meter dan

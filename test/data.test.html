@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Uji penyimpanan & berkas</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 760px; margin: 20px auto; padding: 0 16px; }
+    .pass { color: #1b5e20; } .fail { color: #b3261e; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div id="out"></div>
+  <script src="../shared/vendor/js-yaml.min.js"></script>
+  <script src="../shared/formula.js"></script>
+  <script src="../shared/engine.js"></script>
+  <script src="../shared/store.js"></script>
+  <script>
+    // Memakai basis data terpisah (kd-test), data aplikasi tidak disentuh.
+    const out = document.getElementById('out');
+    let failures = 0;
+    function log(ok, text) {
+      if (!ok) failures++;
+      const d = document.createElement('div');
+      d.className = ok ? 'pass' : 'fail';
+      d.textContent = (ok ? 'PASS ' : 'FAIL ') + text;
+      out.appendChild(d);
+    }
+    function eq(name, got, want) {
+      const g = JSON.stringify(got), w = JSON.stringify(want);
+      log(g === w, name + (g === w ? '' : ' — got ' + g + ' want ' + w));
+    }
+    async function rejects(name, promise) {
+      try { await promise; log(false, name + ' — tidak gagal'); } catch (e) { log(true, name); }
+    }
+    const S = KDStore, DB = 'kd-test';
+    const wipe = () => new Promise((ok, no) => { const r = indexedDB.deleteDatabase(DB); r.onsuccess = ok; r.onerror = no; });
+    const fetchMethod = f => fetch('../methods/' + f + '.yaml', { cache: 'no-store' }).then(r => r.text()).then(t => jsyaml.load(t));
+
+    const oldData = {
+      locations: { BMK1: { method: 'pintu-sorong', values: { b: '150', cc: '0.61' } } },
+      log: [
+        { t: '2026-12-01T01:00:00.000Z', loc: 'BMK1', m: 'pintu-sorong', in: { h1: '100', h2: '40', a: '30', b: '150', cc: '0.61' }, Q: 1.1178910470472825, ls: 1117.8910470472824, warn: [] },
+        { t: '2026-12-01T01:00:00.000Z', loc: null, m: 'debit-umum', in: { h1: '25', h0: '0', C: '2', a: '1.5' }, Q: 0.25, ls: 250, warn: ['x'] }
+      ]
+    };
+
+    async function testStore() {
+      await wipe();
+      await S.open(DB, oldData);
+      let rows = await S.measurements();
+      eq('pindah: lokasi sama', { ...(await S.locations()) }, oldData.locations);
+      eq('pindah: jumlah catatan', rows.length, 2);
+      log(rows[0].id !== rows[1].id && !!rows[0].id, 'pindah: ID unik walau waktunya sama');
+      const gate = rows.find(r => r.m === 'pintu-sorong'), quick = rows.find(r => r.m === 'debit-umum');
+      eq('pindah: isi utuh', [gate.t, gate.loc, gate.ver, gate.in, gate.Q, gate.ls], [oldData.log[0].t, 'BMK1', '1.0', oldData.log[0].in, oldData.log[0].Q, oldData.log[0].ls]);
+      eq('pindah: hitung cepat + peringatan', [quick.loc, quick.warn], ['', ['x']]);
+
+      S.close();
+      await S.open(DB, oldData);
+      eq('buka lagi: tidak pindah dua kali', await S.count(), 2);
+
+      const extra = { ...gate, id: S.newId(), t: '2026-12-02T01:00:00.000Z' };
+      await S.addMeasurement(extra);
+      eq('catat', await S.count(), 3);
+      await rejects('ID yang sama ditolak', S.addMeasurement(extra));
+      eq('terakhir di lokasi', (await S.last('BMK1')).id, extra.id);
+      eq('terakhir: metode lain', await S.last('BMK1', 'debit-umum'), undefined);
+      eq('terakhir: hitung cepat', (await S.last('', 'debit-umum')).id, quick.id);
+
+      eq('nama dipakai lokasi lain ditolak', await S.saveLocation('BMK1', { method: 'debit-umum', values: {} }), false);
+      eq('ganti nama', await S.saveLocation('BMK2', oldData.locations.BMK1, 'BMK1'), true);
+      eq('ganti nama: lokasi', Object.keys(await S.locations()), ['BMK2']);
+      rows = await S.measurements();
+      eq('ganti nama: riwayat ikut', rows.map(r => r.loc).sort(), ['', 'BMK2', 'BMK2']);
+      await S.removeMeasurement(extra.id);
+      eq('batal', await S.count(), 2);
+      await S.removeLocation('BMK2');
+      eq('hapus lokasi: catatan tetap', [Object.keys(await S.locations()).length, await S.count()], [0, 2]);
+      await S.clearMeasurements();
+      S.close();
+      await S.open(DB, oldData);
+      eq('hapus semua: data lama tidak muncul lagi', await S.count(), 0);
+      S.close();
+    }
+
+    (async () => {
+      try {
+        await testStore();
+      } catch (e) { log(false, 'berhenti: ' + e.message); }
+      await wipe();
+      const h = document.createElement('h1');
+      h.className = failures ? 'fail' : 'pass';
+      h.textContent = failures ? failures + ' FAILED' : 'ALL PASSED';
+      out.appendChild(h);
+      window.__testFailures = failures;
+    })();
+  </script>
+</body>
+</html>
