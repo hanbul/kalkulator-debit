@@ -112,10 +112,8 @@
     .tabs a[aria-current] { color: var(--accent); font-weight: 700; }
     .compact .tabs { display: none; }
     .icon { width: 26px; height: 26px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .search-bar { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+    .search-bar { flex: 0 0 auto; padding: 10px 16px; border-bottom: 1px solid var(--line); }
     .search-bar .field { -webkit-appearance: none; appearance: none; }
-    .search-bar .field:only-child { grid-column: 1 / -1; }
-    .search-bar .more { width: 48px; min-height: 48px; padding: 0; border: 1.5px solid var(--field-line); border-radius: 8px; background: var(--white); color: var(--text); font-size: 24px; cursor: pointer; }
     .card.with-icon { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; align-items: center; }
     .card.with-icon .icon { color: var(--accent); }
     .menu-head { color: var(--muted); font-size: 15px; margin-top: 10px; }
@@ -209,9 +207,6 @@
           <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"></circle>
         </svg>
       </button>
-      <a class="icon-btn" id="settingsBtn" href="?settings=1" aria-label="Setelan" title="Setelan" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path><circle cx="16" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="2"></circle><circle cx="8" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2"></circle></svg>
-      </a>
       <button class="icon-btn" id="menuBtn" aria-label="Menu" title="Menu" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="12" cy="5" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="12" cy="19" r="2"></circle></g></svg>
       </button>
@@ -479,11 +474,18 @@
         return body;
       }
 
+      // tombol ⋮ di kanan atas: menu untuk layar yang sedang terbuka; hasil: wadah isinya
+      function useMenu(title) {
+        $('menuTitle').textContent = title;
+        $('menuBtn').hidden = false;
+        $('menuBtn').addEventListener('click', function () { openDialog($('menuDialog')); });
+        return $('menuBody');
+      }
+
       // ----- tiga tab utama
       function useTabs(current) {
         useFixedLayout();
         $('backBtn').hidden = true;
-        $('settingsBtn').hidden = false;
         $('menu').hidden = false;
         $('menu').classList.add('tab-screen');
         var bar = $('tabs');
@@ -567,7 +569,7 @@
         useFixedLayout();
         $('backBtn').hidden = $('form').hidden = $('actions').hidden = false;
         var form = $('form'), gapInput = numberInput('set-gap', settings.gap);
-        form.appendChild(row({ label: 'Jeda waktu ukur' }, gapInput, 'Dalam jeda ini, pengukuran antar sub-lokasi dianggap bersamaan: debitnya dijumlahkan, dan bacaan hulu bersama ditawarkan.', 'menit'));
+        form.appendChild(row({ label: 'Jeda waktu ukur' }, gapInput, 'Dalam jeda ini, pengukuran antar sub-lokasi dianggap bersamaan. Di luar itu jumlah debit bangunan hanya perkiraan, dan bacaan hulu bersama tidak ditawarkan.', 'menit'));
         var byInput = el('input', 'field wide');
         byInput.type = 'text';
         byInput.id = 'set-by';
@@ -664,14 +666,10 @@
         addSearch('Cari lokasi', cards, heads, 'Tidak ada lokasi yang cocok.');
         menu.appendChild($('homeExtra')).hidden = false;
 
-        // menu di kanan kotak cari
-        var more = $('searchBar').appendChild(button('more', '⋮', function () { openDialog($('menuDialog')); }));
-        more.setAttribute('aria-label', 'Tambah dan urutkan lokasi');
-        $('menuTitle').textContent = 'Lokasi';
-        var box = $('menuBody');
+        var box = useMenu('Lokasi');
         box.appendChild(el('a', 'action', 'Tambah lokasi')).href = '?new=1';
-        if (Object.keys(groups).length < 2) return;
-        box.appendChild(el('div', 'section-label', 'Urutkan menurut'));
+        box.appendChild(el('a', 'action secondary', 'Setelan')).href = '?settings=1';
+        if (Object.keys(groups).length > 1) sortMenu();
         // ketuk pilihan yang sedang dipakai: arahnya berbalik
         function sortChoice(text, order, back, value, chosen) {
           var b = box.appendChild(button('action secondary', (chosen ? '✓ ' : '') + text + ' (' + (chosen && flip < 0 ? back : order) + ')', function () {
@@ -680,11 +678,25 @@
           }));
           b.setAttribute('aria-pressed', chosen);
         }
-        sortChoice('Nama', 'A–Z', 'Z–A', 'nama', !byTime);
-        sortChoice('Waktu pengisian', 'terbaru di atas', 'terlama di atas', 'waktu', byTime);
-        box.appendChild(el('div', 'empty', 'Ketuk sekali lagi untuk membalik urutan.'));
-        box.appendChild(el('div', 'section-label', 'Lokasi yang disematkan selalu paling atas'));
-        box.appendChild(el('a', 'action secondary', 'Sematkan lokasi')).href = '?sort=1';
+        function sortMenu() {
+          box.appendChild(el('div', 'section-label', 'Urutkan menurut'));
+          sortChoice('Nama', 'A–Z', 'Z–A', 'nama', !byTime);
+          sortChoice('Waktu pengisian', 'terbaru di atas', 'terlama di atas', 'waktu', byTime);
+          box.appendChild(el('div', 'empty', 'Ketuk sekali lagi untuk membalik urutan.'));
+          box.appendChild(el('div', 'section-label', 'Lokasi yang disematkan selalu paling atas'));
+          box.appendChild(el('a', 'action secondary', 'Sematkan lokasi')).href = '?sort=1';
+        }
+      }
+
+      // pilihan "hulu bersama" untuk satu bangunan
+      function sharedChoice(on) {
+        var line = el('label', 'check-row'), input = line.appendChild(el('input'));
+        input.type = 'checkbox';
+        input.id = 'loc-shared';
+        input.checked = on;
+        line.appendChild(el('span', '', 'Peilschaal hulu dipakai bersama'))
+          .appendChild(el('span', 'hint', 'Bacaan hulu terakhir ditawarkan di sub-lokasi lain selama masih dalam jeda waktu ukur. Aktifkan hanya bila semua sub-lokasi membaca peilschaal hulu yang sama.'));
+        return line;
       }
 
       // ----- satu bangunan: debit terakhir tiap sub-lokasi
@@ -712,8 +724,18 @@
               a.appendChild(el('small', '', last ? when(last.t) + share : 'Belum ada pengukuran'));
               if (last && last.warn.length) a.appendChild(el('small', 'warn-text', 'Ada peringatan'));
             });
-            var log = menu.appendChild(el('a', 'action secondary', 'Lihat catatan bangunan ini'));
-            log.href = '?log=1&lokasi=' + encodeURIComponent('=' + base) + '&dari=' + encodeURIComponent(base);
+            var box = useMenu(base), first = locs[points[0]];
+            box.appendChild(el('a', 'action secondary', 'Lihat catatan')).href = '?log=1&lokasi=' + encodeURIComponent('=' + base) + '&dari=' + encodeURIComponent(base);
+            box.appendChild(el('a', 'action secondary', 'Tambah sub-lokasi')).href = '?new=1&building=' + encodeURIComponent(base) + '&method=' + encodeURIComponent(first.method);
+            // langsung tersimpan untuk semua sub-lokasi
+            var shared = box.appendChild(sharedChoice(points.some(function (n) { return locs[n].sharedH1; })));
+            shared.addEventListener('change', function (e) {
+              var on = e.target.checked;
+              KDStore.saveLocation(base, { method: first.method, values: first.values, sub: first.sub, units: first.units, sharedH1: on }, points[0]).catch(function (err) {
+                e.target.checked = !on;
+                alert('Pilihan gagal disimpan: ' + saveError(err) + '.');
+              });
+            });
           });
         });
       }
@@ -1343,7 +1365,7 @@
 
         setTitle(locName || method.name, locName ? method.name : 'Hitung cepat');
         useFixedLayout();
-        ['resultSection', 'form', 'actions', 'menuBtn'].forEach(function (id) { $(id).hidden = false; });
+        ['resultSection', 'form', 'actions'].forEach(function (id) { $(id).hidden = false; });
 
         // sub-lokasi lain di bangunan ini, dengan debit terakhirnya
         var base = loc ? KDStore.building(locName, loc.sub) : '', points = loc ? buildings(locs)[base] : [];
@@ -1576,7 +1598,7 @@
         });
 
         // menu sesuai layar: lokasi ini / hitung cepat
-        $('menuTitle').textContent = locName || method.name;
+        useMenu(locName || method.name);
         if (locName) {
           $('menuBody').appendChild(button('action secondary', 'Riwayat lokasi ini', function () {
             location.href = '?log=1&lokasi=' + encodeURIComponent('=' + base) + (points.length > 1 ? '&sub=' + encodeURIComponent('=' + locName) : '') + '&ukur=' + encodeURIComponent(locName);
@@ -1593,7 +1615,6 @@
           closeDialog($('menuDialog'));
           showInfo(method);
         }));
-        $('menuBtn').addEventListener('click', function () { openDialog($('menuDialog')); });
 
         recalc();
       }
@@ -1650,14 +1671,9 @@
             .filter(function (s, i, a) { return s && a.indexOf(s) === i; });
         }
 
-        // pengaturan bangunan: hanya berguna bila ada beberapa sub-lokasi
-        var shared = form.appendChild(el('label', 'check-row')), sharedInput = shared.appendChild(el('input'));
-        sharedInput.type = 'checkbox';
-        sharedInput.id = 'loc-shared';
-        sharedInput.checked = others.concat(existing ? editName : []).some(function (n) { return locs[n].sharedH1; });
-        var sharedText = shared.appendChild(el('span', '', 'Peilschaal hulu dipakai bersama'));
-        sharedText.appendChild(el('span', 'hint', 'Bacaan hulu dari satu sub-lokasi ditawarkan di sub-lokasi lain selama masih dalam jeda waktu ukur. Aktifkan hanya bila semuanya membaca peilschaal hulu yang sama.'));
-        function showShared() { shared.hidden = !others.length && codes().length < 2; }
+        // bangunan baru dengan beberapa sub-lokasi; sesudah itu diatur di menu ⋮ layar bangunan
+        var shared = form.appendChild(sharedChoice(false));
+        function showShared() { shared.hidden = !!base || codes().length < 2; }
         subInput.addEventListener('input', showShared);
         showShared();
 
@@ -1776,7 +1792,7 @@
           }
 
           // ganti nama: riwayat pengukuran ikut ke nama baru
-          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, subs: subs, units: KDFiles.readUnits(units), sharedH1: shared.hidden ? existing && existing.sharedH1 : sharedInput.checked }, existing ? editName : null).then(function (free) {
+          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, subs: subs, units: KDFiles.readUnits(units), sharedH1: shared.hidden ? others.concat(existing ? editName : []).some(function (n) { return locs[n].sharedH1; }) || undefined : $('loc-shared').checked }, existing ? editName : null).then(function (free) {
             if (!free) {
               (sub ? subInput : nameInput).classList.add('invalid');
               var used = fulls.filter(function (n) { return n !== editName && locs[n]; });
@@ -1831,8 +1847,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.29',
+        version: 'v3.30',
         notes: [
+          'Menu ⋮ selalu di kanan atas: di layar Lokasi (termasuk Setelan) dan di layar bangunan (lihat catatan, tambah sub-lokasi, peilschaal hulu bersama)',
           'Sub-lokasi bisa langsung diisi saat menambah lokasi, beberapa kode sekaligus dipisah koma',
           'Nama pengamat bisa diisi di Setelan dan ikut di setiap catatan baru, Excel, CSV, dan cadangan',
           'Tombol Setelan di kanan atas: satu jeda waktu ukur untuk semua lokasi. Jeda per bangunan tidak dipakai lagi, mohon isi ulang bila bukan 60 menit',
