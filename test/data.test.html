@@ -192,6 +192,19 @@
       err('A;pintu-sorong@2.0;b_cm=150|cc=0.6', 'versi');
       err('A;sekat;b_cm=150', 'tidak dikenal');
       err('A;pintu-sorong;b_cm=150|cc=0.6\nA;pintu-sorong;b_cm=150|cc=0.6', 'dobel');
+      // batas wajar tinggi air
+      const gate = methods['pintu-sorong'], warnAt = (h1, v) => F.rangeWarning(gate, v, { h1 });
+      eq('batas: tanpa batas = 0 sampai 100', ['0', '100', '100.5', '-1'].map(h => !!warnAt(h, {})), [false, false, true, true]);
+      eq('batas: per lokasi', ['1', '10', '200', '201'].map(h => !!warnAt(h, { h1_min: '10', h1_max: '200' })), [true, false, false, true]);
+      eq('batas: teks', warnAt('1.5', { h1_min: '10', h1_max: '200' }), 'Tinggi air di hulu 1,5 cm di luar batas wajar lokasi ini (10 s.d. 200 cm). Periksa bacaan dan satuannya.');
+      const limited = { B: { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_min: '10', h1_max: '200' } } };
+      const csvText = F.locationsCsv(limited, methods);
+      log(csvText.includes('|h1_min_cm=10|h1_max_cm=200'), 'batas: tertulis di CSV lokasi');
+      eq('batas: CSV bolak-balik', F.readLocations(enc(csvText), methods)[0].values, limited.B.values);
+      const kept = await F.readBackup(await bytes(await F.backup({ locations: limited, measurements: [], photos: [] }, methods, {})), methods);
+      eq('batas: ikut cadangan', kept.locations[0].values, limited.B.values);
+      eq('batas: lokasi lama = 0 sampai 100', [F.sameLocation(oldData.locations.BMK1, { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_min: '0', h1_max: '100' } }), F.sameLocation(oldData.locations.BMK1, limited.B)], [true, false]);
+      err('A;pintu-sorong;b_cm=150|cc=0.6|h1_min_cm=100|h1_max_cm=50', 'lebih kecil');
       await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods)), methods), 'Baris judul');
     }
 

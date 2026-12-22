@@ -15,12 +15,35 @@
   }
   function paramName(v) { return v.unit ? v.id + '_' + v.unit : v.id; }
 
+  // batas wajar tinggi air (h1) per lokasi: disimpan bersama dimensi, hanya untuk peringatan, tidak masuk rumus
+  var RANGE = [
+    { id: 'h1_min', label: 'Tinggi air terendah', unit: 'cm', default: '0' },
+    { id: 'h1_max', label: 'Tinggi air tertinggi', unit: 'cm', default: '100' }
+  ];
+  function locationVars(method) { return method.variables.static.concat(RANGE); }
+  // lokasi lama belum punya batas: pakai angka umum
+  function withRange(values) {
+    var o = {};
+    Object.keys(values).forEach(function (id) { o[id] = values[id]; });
+    RANGE.forEach(function (v) { if (o[v.id] === undefined) o[v.id] = v.default; });
+    return o;
+  }
+  // teks peringatan bila bacaan h1 di luar batas lokasi; '' bila wajar
+  function rangeWarning(method, locValues, values) {
+    var h1 = method.variables.dynamic.filter(function (v) { return v.id === 'h1'; })[0], limits = withRange(locValues);
+    if (!h1) return '';
+    var n = parseFloat(values.h1);
+    if (n >= parseFloat(limits.h1_min) && n <= parseFloat(limits.h1_max)) return '';
+    function show(v) { return String(v).replace('.', ','); }
+    return h1.label + ' ' + show(values.h1) + ' cm di luar batas wajar lokasi ini (' + show(limits.h1_min) + ' s.d. ' + show(limits.h1_max) + ' cm). Periksa bacaan dan satuannya.';
+  }
+
   // teks angka bertitik yang rapi: ".5" -> "0.5", "5." -> "5"
   function plain(v) { return String(v).replace(/^(-?)\./, function (_, s) { return s + '0.'; }).replace(/\.$/, ''); }
 
   function packParams(method, values) {
     var names = {};
-    methodVars(method).forEach(function (v) { names[v.id] = paramName(v); });
+    methodVars(method).concat(RANGE).forEach(function (v) { names[v.id] = paramName(v); });
     return Object.keys(values).map(function (id) { return (names[id] || id) + '=' + plain(values[id]); }).join('|');
   }
 
@@ -225,6 +248,10 @@
 
   // syarat metode yang hanya menyangkut dimensi; hasil: langkah yang dilanggar atau null
   function staticProblem(method, values) {
+    var limits = withRange(values);
+    if (parseFloat(limits.h1_min) >= parseFloat(limits.h1_max)) {
+      return { invalid: ['h1_min', 'h1_max'], message: 'Tinggi air terendah harus lebih kecil dari yang tertinggi.' };
+    }
     var ids = Object.keys(values), env = Object.create(null);
     Object.keys(method.constants || {}).forEach(function (k) { env[k] = method.constants[k]; });
     method.variables.static.forEach(function (v) { env[v.id] = parseFloat(values[v.id]) / (v.divide || 1); });
@@ -386,7 +413,7 @@
       if (error) return { name: name, error: error };
 
       var vars = {};
-      m.variables.static.forEach(function (v) { vars[paramName(v)] = v; });
+      locationVars(m).forEach(function (v) { vars[paramName(v)] = v; });
       (cells[2] || '').split('|').forEach(function (part) {
         var eq = part.indexOf('='), key = part.slice(0, eq).trim(), v = vars[key];
         var value = readNum(part.slice(eq + 1));
@@ -397,7 +424,7 @@
         else values[v.id] = value;
       });
       Object.keys(vars).forEach(function (key) {
-        if (!error && values[vars[key].id] === undefined) error = key + ' belum diisi';
+        if (!error && values[vars[key].id] === undefined && RANGE.indexOf(vars[key]) < 0) error = key + ' belum diisi';
       });
       var problem = error ? null : staticProblem(m, values);
       if (problem) error = problem.message;
@@ -406,15 +433,15 @@
   }
 
   function sameLocation(a, b) {
-    var ka = Object.keys(a.values), kb = Object.keys(b.values);
-    return a.method === b.method && ka.length === kb.length && ka.every(function (k) {
-      return readNum(a.values[k]) === readNum(b.values[k]) || parseFloat(a.values[k]) === parseFloat(b.values[k]);
+    var va = withRange(a.values), vb = withRange(b.values), ka = Object.keys(va);
+    return a.method === b.method && ka.length === Object.keys(vb).length && ka.every(function (k) {
+      return readNum(va[k]) === readNum(vb[k]) || parseFloat(va[k]) === parseFloat(vb[k]);
     });
   }
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, rangeVars: RANGE, locationVars: locationVars, withRange: withRange, rangeWarning: rangeWarning, recalcText: recalcText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

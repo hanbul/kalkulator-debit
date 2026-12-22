@@ -490,7 +490,7 @@
       // "h1 = 100 cm, h2 = 40 cm, cc = 0,61"
       function valuesText(method, values) {
         var units = {};
-        KDFiles.methodVars(method).forEach(function (v) { units[v.id] = v.unit; });
+        KDFiles.methodVars(method).concat(KDFiles.rangeVars).forEach(function (v) { units[v.id] = v.unit; });
         return Object.keys(values).map(function (id) {
           return id + ' = ' + showNum(values[id]) + (units[id] ? ' ' + units[id] : '');
         }).join(', ');
@@ -640,8 +640,9 @@
 
       // ----- ubah satu catatan: waktu, bacaan, dimensi; Q dihitung ulang
       function showRecordForm(index, params) {
-        return Promise.all([loadMethods(index), KDStore.measurements()]).then(function (d) {
+        return Promise.all([loadMethods(index), KDStore.measurements(), KDStore.locations()]).then(function (d) {
           var r = d[1].filter(function (x) { return x.id === params.get('record'); })[0];
+          var loc = r && d[2][r.loc]; // kosong untuk hitung cepat atau lokasi yang sudah dihapus
           var method = r && d[0][r.m];
           if (!method || method.version !== r.ver) throw new Error('Catatan tidak ditemukan atau tidak bisa diubah.');
           var from = params.get('from') || '';
@@ -691,6 +692,8 @@
               res.invalid.forEach(function (id) { if (inputs[id]) inputs[id].classList.add('invalid'); });
               message = { text: res.message, kind: 'error' };
             } else {
+              var odd = loc ? KDFiles.rangeWarning(method, loc.values, values) : '';
+              if (odd) res.warnings.unshift(odd);
               changed = {
                 id: r.id, t: time.value === startTime ? r.t : date.toISOString(), loc: r.loc, m: r.m, ver: r.ver,
                 in: values, Q: res.Q, ls: res.litersPerSecond,
@@ -813,10 +816,11 @@
       // "b = 150 cm, cc = 0,61"; yang berubah: "b = 150 cm → 160 cm"
       function changeText(methods, from, to) {
         if (from.method !== to.method) return valuesText(methods[from.method], from.values) + ' → ' + valuesText(methods[to.method], to.values);
-        return Object.keys(to.values).map(function (id) {
+        var old = KDFiles.withRange(from.values), now = KDFiles.withRange(to.values);
+        return Object.keys(now).map(function (id) {
           var a = {}, b = {};
-          a[id] = from.values[id] === undefined ? '–' : from.values[id];
-          b[id] = to.values[id];
+          a[id] = old[id] === undefined ? '–' : old[id];
+          b[id] = now[id];
           var after = valuesText(methods[to.method], b);
           return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
         }).join(', ');
@@ -991,6 +995,8 @@
               (res.invalid || []).forEach(function (id) { if (inputs[id]) inputs[id].classList.add('invalid'); });
               message = { text: res.message, kind: 'error' };
             } else {
+              var odd = loc ? KDFiles.rangeWarning(method, savedStatic, values) : '';
+              if (odd) res.warnings.unshift(odd);
               current = { res: res, values: values };
               message = res.warnings.length
                 ? { text: res.warnings.join('\n'), kind: 'warn' }
@@ -1154,11 +1160,16 @@
             method = m;
             inputs = {};
             var start = existing ? existing.values || {} : (from === id ? storageGet('kd-static-' + id) || {} : {});
-            m.variables.static.forEach(function (v) {
+            var vars = KDFiles.locationVars(m);
+            vars.forEach(function (v) {
+              if (v === KDFiles.rangeVars[0]) {
+                fields.appendChild(el('div', 'section-label', 'Batas wajar bacaan tinggi air'));
+                fields.appendChild(el('div', 'empty', 'Bacaan di luar batas ini diberi peringatan, tetapi tetap bisa dicatat.'));
+              }
               inputs[v.id] = numberInput('loc-' + v.id, start[v.id] !== undefined ? start[v.id] : v.default);
               fields.appendChild(row(v, inputs[v.id]));
             });
-            chainEnter(m.variables.static.map(function (v) { return inputs[v.id]; }));
+            chainEnter(vars.map(function (v) { return inputs[v.id]; }));
           }).catch(function (e) { notify('Gagal memuat metode: ' + e.message, 'error'); });
         }
         select.addEventListener('change', loadFields);
@@ -1182,7 +1193,7 @@
           nameInput.classList.toggle('invalid', !name);
           if (!name) return notify('Isi nama lokasi.', 'error');
           var values = {}, wrong = [];
-          method.variables.static.forEach(function (v) {
+          KDFiles.locationVars(method).forEach(function (v) {
             var n = readNum(inputs[v.id].value);
             inputs[v.id].classList.toggle('invalid', !n);
             if (!n) wrong.push(v); else values[v.id] = n;
@@ -1237,10 +1248,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.9',
+        version: 'v3.10',
         notes: [
-          'Catatan yang diubah diberi tanda "Diubah" beserta waktunya, juga di Excel, CSV, dan cadangan',
-          'Ikon aplikasi baru yang lebih sederhana'
+          'Setiap lokasi punya batas wajar tinggi air (awalnya 0 sampai 100 cm, bisa diubah). Bacaan di luar batas diberi peringatan'
         ]
       };
 

@@ -1,7 +1,8 @@
 # Metode: debit pintu sorong (sliding gate) — aliran bebas dan tenggelam.
 # Port 1:1 dari calc/pintu-sorong.js. Sumber rumus: dialog info aplikasi
 # (lihat CLAUDE.md "Key formula reference" dan DECISIONS.md 0006).
-# Batas bukaan pintu (a/h1) dan konstanta 0.01 berasal dari literatur — jangan diubah.
+# Batas bukaan pintu (a/h1) berasal dari literatur — jangan diubah.
+# 0.01 bukan dari literatur: hanya nilai kecil agar perhitungan tidak error saat h2 = 0 (DECISIONS.md 0019).
 id: pintu-sorong
 version: "1.0"  # naikkan bila rumus atau konstanta berubah; dicatat di setiap pengukuran
 name: Debit Pintu Sorong

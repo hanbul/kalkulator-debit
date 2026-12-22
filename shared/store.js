@@ -1,6 +1,7 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
 // locations:    { name, method, values }
+//   values = dimensi + batas wajar bacaan (h1_min, h1_max; boleh tidak ada = 0 dan 100)
 // measurements: { id, t, loc, m, ver, in, Q, ls, note, warn, read, photo, recalc?, edited? }
 //   t = waktu ISO (UTC); loc = '' untuk hitung cepat; ver = versi metode;
 //   in = bacaan + dimensi menurut nama; read = cara baca; photo = id foto atau null;
