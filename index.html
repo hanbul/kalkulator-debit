@@ -107,6 +107,15 @@
     .menu-head { color: var(--muted); font-size: 15px; margin-top: 10px; }
     .card { display: block; background: var(--white); border-radius: 10px; padding: 14px 16px; min-height: 52px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
     .card small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+    .card-row { display: flex; justify-content: space-between; gap: 12px; }
+    .card-row b { white-space: nowrap; }
+    /* sub-lokasi lain di bangunan yang sama; digeser ke samping bila tidak cukup */
+    .siblings { flex: 0 0 auto; display: flex; gap: 8px; overflow-x: auto; padding: 8px 16px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+    .siblings::-webkit-scrollbar { display: none; }
+    .siblings a { flex: 1 0 auto; min-width: 76px; min-height: 48px; padding: 5px 10px; border: 1.5px solid var(--field-line); border-radius: 8px; background: var(--white); color: var(--text); text-align: center; text-decoration: none; font-size: 16px; line-height: 1.2; white-space: nowrap; }
+    .siblings a small { display: block; font-size: 14px; color: var(--muted); }
+    .siblings a[aria-current] { background: #e8eaf6; border-color: var(--accent); font-weight: 700; }
+    .compact .siblings { display: none; }
     .pin-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
     .pin-buttons .action { min-height: 48px; font-size: 16px; padding: 4px; }
     .action:disabled { opacity: 0.4; }
@@ -184,6 +193,7 @@
     <div id="menu" class="menu" hidden></div>
     <div id="homeExtra" class="home-extra" hidden><button id="installBtn" class="action secondary" hidden>Pasang aplikasi</button><p id="appVersion" class="empty"></p></div>
 
+    <nav class="siblings" id="siblings" aria-label="Sub-lokasi" hidden></nav>
     <section class="result" id="resultSection" aria-live="polite" hidden>
       <div class="result-main">
         <div id="resultValue" class="result-value">----</div>
@@ -414,19 +424,46 @@
       // ----- beranda: lokasi, hitung cepat, data
       function showHome(index) {
         return Promise.all([KDStore.locations(), KDStore.count(), KDStore.pins()]).then(function (d) {
-          return Promise.all(Object.keys(d[0]).map(function (name) { return KDStore.last(name); })).then(function (rows) {
-            var lasts = Object.create(null);
-            rows.forEach(function (r) { if (r) lasts[r.loc] = r; });
-            renderHome(index, d[0], lasts, d[1], d[2]);
-          });
+          return lastOf(Object.keys(d[0])).then(function (lasts) { renderHome(index, d[0], lasts, d[1], d[2]); });
         });
       }
-      // { pinned: menurut urutan pengguna, others: menurut abjad }
-      function splitNames(locs, pins) {
+      // pengukuran terakhir per nama lokasi
+      function lastOf(names) {
+        return Promise.all(names.map(function (name) { return KDStore.last(name); })).then(function (rows) {
+          var lasts = Object.create(null);
+          rows.forEach(function (r) { if (r) lasts[r.loc] = r; });
+          return lasts;
+        });
+      }
+      function compareNames(a, b) { return a.localeCompare(b, 'id', { numeric: true }); }
+      // { bangunan: [nama lokasi] }; yang tanpa kode di depan, lalu menurut kode
+      function buildings(locs) {
+        var o = Object.create(null);
+        Object.keys(locs).sort(compareNames).forEach(function (name) {
+          var base = KDStore.building(name, locs[name].sub);
+          if (o[base]) o[base].push(name); else o[base] = [name];
+        });
+        return o;
+      }
+      function subLabel(loc) { return loc.sub || 'utama'; }
+      function calcUrl(locs, name) { return '?m=' + encodeURIComponent(locs[name].method) + '&loc=' + encodeURIComponent(name); }
+      // jumlah debit satu bangunan. problem: alasan jumlah itu belum bisa dipegang, '' bila bisa
+      function sumOf(names, lasts) {
+        var rows = names.map(function (n) { return lasts[n]; }).filter(function (r) { return r && typeof r.ls === 'number'; });
+        var times = rows.map(function (r) { return +new Date(r.t); });
         return {
-          pinned: pins.filter(function (n) { return locs[n]; }),
-          others: Object.keys(locs).filter(function (n) { return pins.indexOf(n) < 0; })
-            .sort(function (a, b) { return a.localeCompare(b, 'id', { numeric: true }); })
+          total: rows.reduce(function (s, r) { return s + r.ls; }, 0),
+          count: rows.length,
+          newest: rows.length ? new Date(Math.max.apply(null, times)).toISOString() : '',
+          problem: rows.length < names.length ? (names.length - rows.length) + ' sub-lokasi belum diukur.'
+            : Math.max.apply(null, times) - Math.min.apply(null, times) > 60 * 60 * 1000 ? 'Waktu ukur berbeda lebih dari 1 jam.' : ''
+        };
+      }
+      // { pinned: menurut urutan pengguna, others: menurut abjad }
+      function splitNames(groups, pins) {
+        return {
+          pinned: pins.filter(function (n) { return groups[n]; }),
+          others: Object.keys(groups).filter(function (n) { return pins.indexOf(n) < 0; }).sort(compareNames)
         };
       }
       function renderHome(index, locs, lasts, total, pins) {
@@ -440,24 +477,32 @@
           return m ? m.name : id;
         }
 
-        var names = splitNames(locs, pins);
+        var groups = buildings(locs), names = splitNames(groups, pins);
         if (names.pinned.length) menu.appendChild(el('div', 'menu-head', 'Disematkan'));
         names.pinned.forEach(addLocation);
         if (names.others.length || !names.pinned.length) menu.appendChild(el('div', 'menu-head', names.pinned.length ? 'Lokasi lainnya' : 'Lokasi'));
         if (!Object.keys(locs).length) menu.appendChild(el('div', 'empty', 'Belum ada lokasi. Simpan dimensi bangunan sekali, lalu di lapangan cukup isi bacaan.'));
         names.others.forEach(addLocation);
-        function addLocation(name) {
-          var a = el('a', 'card', name);
-          a.href = '?m=' + encodeURIComponent(locs[name].method) + '&loc=' + encodeURIComponent(name);
-          var last = lasts[name];
-          a.appendChild(el('small', '', methodName(locs[name].method)));
-          a.appendChild(el('small', '', last ? showNum(round(last.ls, 2)) + ' l/s · ' + when(last.t) : 'Belum ada pengukuran'));
-          menu.appendChild(a);
+        function addLocation(base) {
+          var points = groups[base], sum = sumOf(points, lasts), a = menu.appendChild(el('a', 'card'));
+          var head = a.appendChild(el('div', 'card-row'));
+          head.appendChild(el('span', '', points.length > 1 ? base : points[0]));
+          if (sum.count && !sum.problem) head.appendChild(el('b', '', showNum(round(sum.total, 2)) + ' l/s'));
+          if (points.length > 1) {
+            a.href = '?building=' + encodeURIComponent(base);
+            a.appendChild(el('small', '', points.map(function (n) {
+              return subLabel(locs[n]) + ' ' + (lasts[n] ? showNum(round(lasts[n].ls, 1)) : '–');
+            }).join(' · ')));
+          } else {
+            a.href = calcUrl(locs, points[0]);
+            a.appendChild(el('small', '', methodName(locs[points[0]].method)));
+          }
+          a.appendChild(el('small', '', sum.count ? when(sum.newest) : 'Belum ada pengukuran'));
         }
         var add = el('a', 'action', 'Tambah lokasi');
         add.href = '?new=1';
         menu.appendChild(add);
-        if (Object.keys(locs).length > 1) {
+        if (Object.keys(groups).length > 1) {
           var sort = menu.appendChild(el('a', 'action secondary', 'Atur urutan'));
           sort.href = '?sort=1';
         }
@@ -480,7 +525,7 @@
         // make: penyusun berkas dari semua catatan
         function exportLog(make, file) {
           Promise.all([loadMethods(index), KDStore.measurements()]).then(function (d) {
-            download(make(d[1], d[0]), file);
+            download(make(d[1], d[0], locs), file);
           }).catch(function (e) { alert('Berkas gagal dibuat: ' + e.message); });
         }
         menu.appendChild(button('action', 'Unduh Excel', function () { exportLog(KDFiles.logXlsx, 'pengukuran.xlsx'); }));
@@ -497,14 +542,45 @@
         }));
       }
 
-      // ----- sematkan dan urutkan lokasi; setiap ketukan langsung disimpan
+      // ----- satu bangunan: debit terakhir tiap sub-lokasi
+      function showBuilding(index, base) {
+        return Promise.all([loadMethods(index), KDStore.locations()]).then(function (d) {
+          var methods = d[0], locs = d[1], points = buildings(locs)[base];
+          if (!points) throw new Error('Lokasi "' + base + '" tidak ditemukan.');
+          return lastOf(points).then(function (lasts) {
+            var sum = sumOf(points, lasts), menu = $('menu');
+            setTitle(base, points.length + ' sub-lokasi');
+            $('backBtn').hidden = false;
+            menu.hidden = false;
+            var total = menu.appendChild(el('div', 'static-row'));
+            total.appendChild(el('span', '', 'Jumlah debit terakhir'));
+            total.appendChild(el('b', '', sum.count ? showNum(round(sum.total, 2)) + ' l/s' : '–'));
+            if (sum.count && sum.problem) menu.appendChild(el('div', 'warn-text', sum.problem + ' Jumlah ini hanya perkiraan.'));
+            points.forEach(function (name) {
+              var last = lasts[name], a = menu.appendChild(el('a', 'card'));
+              a.href = calcUrl(locs, name);
+              var head = a.appendChild(el('div', 'card-row'));
+              head.appendChild(el('span', '', subLabel(locs[name])));
+              head.appendChild(el('b', '', last ? showNum(round(last.ls, 2)) + ' l/s' : '–'));
+              var share = last && !sum.problem && sum.total > 0 ? ' · ' + round(last.ls / sum.total * 100, 0) + '%' : '';
+              a.appendChild(el('small', '', methods[locs[name].method] ? methods[locs[name].method].name : locs[name].method));
+              a.appendChild(el('small', '', last ? when(last.t) + share : 'Belum ada pengukuran'));
+              if (last && last.warn.length) a.appendChild(el('small', 'warn-text', 'Ada peringatan'));
+            });
+            var log = menu.appendChild(el('a', 'action secondary', 'Lihat catatan bangunan ini'));
+            log.href = '?log=1&lokasi=' + encodeURIComponent('=' + base);
+          });
+        });
+      }
+
+      // ----- sematkan dan urutkan bangunan; setiap ketukan langsung disimpan
       function showSort() {
         return Promise.all([KDStore.locations(), KDStore.pins()]).then(function (d) {
           setTitle('Atur urutan', 'Langsung tersimpan');
           $('backBtn').hidden = false;
           var menu = $('menu');
           menu.hidden = false;
-          var locs = d[0], pins = splitNames(locs, d[1]).pinned;
+          var groups = buildings(d[0]), pins = splitNames(groups, d[1]).pinned;
 
           function save(list) {
             KDStore.savePins(list).then(function () { pins = list; draw(); }, function (e) {
@@ -517,7 +593,7 @@
             return list;
           }
           function draw() {
-            var names = splitNames(locs, pins);
+            var names = splitNames(groups, pins);
             menu.textContent = '';
             menu.appendChild(el('div', 'menu-head', 'Disematkan: tampil paling atas di beranda'));
             if (!pins.length) menu.appendChild(el('div', 'empty', 'Belum ada. Sematkan lokasi yang sering diukur.'));
@@ -557,8 +633,9 @@
         }).join(', ');
       }
       function showLog(index) {
-        return Promise.all([loadMethods(index), KDStore.measurements()]).then(function (d) {
-          var methods = d[0], rows = d[1].reverse(), PAGE = 50;
+        return Promise.all([loadMethods(index), KDStore.measurements(), KDStore.locations()]).then(function (d) {
+          var methods = d[0], rows = d[1].reverse(), locs = d[2], PAGE = 50;
+          function buildingOf(r) { return KDStore.building(r.loc, locs[r.loc] && locs[r.loc].sub); }
           setTitle('Catatan pengukuran', rows.length + ' catatan');
           var menu = $('menu');
           menu.hidden = false;
@@ -592,7 +669,7 @@
             return select;
           }
           var byMethod = filter('metode', 'Cara pengukuran', 'Semua cara', rows.map(function (r) { return r.m; }), methodName);
-          var byPlace = filter('lokasi', 'Bangunan', 'Semua bangunan', rows.map(function (r) { return r.loc; }), function (n) { return n || 'Tanpa lokasi (hitung cepat)'; });
+          var byPlace = filter('lokasi', 'Bangunan', 'Semua bangunan', rows.map(buildingOf), function (n) { return n || 'Tanpa lokasi (hitung cepat)'; });
 
           filters.appendChild(el('div', 'empty', 'Tekan lama satu baris: detail, ubah, hapus'));
           var scroller = menu.appendChild(el('div', 'log-scroll'));
@@ -625,7 +702,7 @@
             body.textContent = '';
             shown = 0;
             chosen = rows.filter(function (r) {
-              return (!byMethod.value || byMethod.value === '=' + r.m) && (!byPlace.value || byPlace.value === '=' + r.loc);
+              return (!byMethod.value || byMethod.value === '=' + r.m) && (!byPlace.value || byPlace.value === '=' + buildingOf(r));
             });
             table.hidden = !chosen.length;
             none.hidden = !!chosen.length;
@@ -850,7 +927,7 @@
             if (bytes[0] === 0x50 && bytes[1] === 0x4b) { // "PK" = zip
               return KDFiles.readBackup(bytes, methods).then(function (b) { previewBackup(methods, data, b); });
             }
-            previewLocations(methods, data, KDFiles.readLocations(bytes, methods));
+            previewLocations(methods, data, KDFiles.readLocations(bytes, methods, data.locations));
           }).catch(function (e) { problem.textContent = 'Tidak bisa dibaca: ' + e.message; }).then(function () { picker.value = ''; });
         });
       }
@@ -890,7 +967,7 @@
           b[id] = now[id];
           var after = valuesText(methods[to.method], b);
           return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
-        }).join(', ');
+        }).concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–')).join(', ');
       }
 
       function previewBackup(methods, data, b) {
@@ -978,11 +1055,11 @@
           // ?loc=: dimensi diambil dari lokasi itu dan hanya bisa diubah lewat menu
           var loc = name && locs[name] && locs[name].method === method.id ? locs[name] : null;
           return KDStore.last(loc ? name : '', method.id).then(function (previous) {
-            renderCalculator(method, loc ? name : null, loc, previous);
+            renderCalculator(method, loc ? name : null, loc, previous, locs);
           });
         });
       }
-      function renderCalculator(method, locName, loc, previous) {
+      function renderCalculator(method, locName, loc, previous, locs) {
         var dynamicVars = (method.variables && method.variables.dynamic) || [];
         var staticVars = (method.variables && method.variables.static) || [];
         var staticKey = 'kd-static-' + method.id;
@@ -992,6 +1069,32 @@
         setTitle(locName || method.name, locName ? method.name : 'Hitung cepat');
         useFixedLayout();
         ['resultSection', 'form', 'actions', 'menuBtn'].forEach(function (id) { $(id).hidden = false; });
+
+        // sub-lokasi lain di bangunan ini, dengan debit terakhirnya
+        var base = loc ? KDStore.building(locName, loc.sub) : '', points = loc ? buildings(locs)[base] : [];
+        function drawSiblings() {
+          if (points.length < 2) return;
+          lastOf(points).then(function (lasts) {
+            var strip = $('siblings');
+            strip.textContent = '';
+            strip.hidden = false;
+            points.forEach(function (name) {
+              var a = strip.appendChild(el('a', '', subLabel(locs[name]))), last = lasts[name];
+              var old = last && KDFiles.localDay(new Date(last.t)) !== KDFiles.localDay(new Date());
+              a.href = calcUrl(locs, name);
+              a.appendChild(el('small', '', last ? showNum(round(last.ls, 1)) + (old ? ' · ' + when(last.t).slice(0, 5) : '') : '–'));
+              if (name !== locName) {
+                // pindah tanpa menumpuk riwayat, supaya tombol kembali ponsel tetap singkat
+                return a.addEventListener('click', function (e) { e.preventDefault(); location.replace(a.href); });
+              }
+              a.setAttribute('aria-current', 'page');
+              a.addEventListener('click', function (e) { e.preventDefault(); });
+              setTimeout(function () { strip.scrollLeft = a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2; }, 0);
+            });
+          }).catch(function () { /* hanya pelengkap: layar ukur tetap jalan */ });
+        }
+        if (points.length > 1) $('backBtn').href = '?building=' + encodeURIComponent(base);
+        drawSiblings();
 
         var display = method.display || {};
         var main = display.main || { value: 'Q', decimals: 4, unit: 'm³/s' };
@@ -1117,6 +1220,7 @@
           KDStore.removeMeasurement(recorded.id).then(function () {
             recorded = null;
             notify('Catatan dibatalkan.', '');
+            drawSiblings();
           }, function () {
             notify('Catatan gagal dibatalkan. Coba lagi.', 'error', 'Batalkan', cancelRecord);
           }).then(function () { busy = false; });
@@ -1139,6 +1243,7 @@
           KDStore.addMeasurement(entry).then(function () {
             recorded = { sig: sig, at: Date.now(), id: entry.id };
             storageSet('kd-draft', null);
+            drawSiblings();
             notify('Tercatat' + (locName ? ' di ' + locName : '') + ': ' + showNum(round(entry.ls, 2)) + ' l/s', 'ok', 'Batalkan', cancelRecord);
           }, function (e) {
             notify('GAGAL dicatat: ' + saveError(e) + '. Unduh data di beranda, lalu hapus catatan lama.', 'error');
@@ -1177,14 +1282,18 @@
       function showLocationForm(index, params) {
         var editName = params.get('edit');
         return KDStore.locations().then(function (locs) {
-          renderLocationForm(index, params, editName, editName ? locs[editName] : null);
+          renderLocationForm(index, params, editName, editName ? locs[editName] : null, locs);
         });
       }
-      function renderLocationForm(index, params, editName, existing) {
+      function renderLocationForm(index, params, editName, existing, locs) {
         if (editName && !existing) throw new Error('Lokasi "' + editName + '" tidak ditemukan.');
         var from = params.get('from'); // dari hitung cepat: dimensi yang sudah diisi ikut dibawa
 
-        setTitle(existing ? 'Ubah lokasi' : 'Tambah lokasi', existing ? editName : '');
+        // sub-lokasi hanya ditambah dari layar Ubah lokasi (?new=1&building=BMK1)
+        var parent = params.get('building'), base = existing ? KDStore.building(editName, existing.sub) : parent || '';
+        var others = base ? (buildings(locs)[base] || []).filter(function (n) { return n !== editName; }) : [];
+
+        setTitle(existing ? 'Ubah lokasi' : parent ? 'Tambah sub-lokasi' : 'Tambah lokasi', existing ? editName : base);
         useFixedLayout();
         $('form').hidden = false;
         $('actions').hidden = false;
@@ -1195,11 +1304,27 @@
         nameInput.id = 'loc-name';
         nameInput.autocomplete = 'off';
         nameInput.placeholder = 'BMK1';
-        nameInput.value = editName || '';
+        nameInput.value = base;
+        nameInput.disabled = !!parent;
         var nameLabel = el('label', '');
         nameLabel.appendChild(el('span', 'label', 'Nama lokasi'));
         nameLabel.appendChild(nameInput);
+        if (existing && others.length) nameLabel.appendChild(el('span', 'hint', 'Dipakai bersama ' + others.map(function (n) { return subLabel(locs[n]); }).join(', ') + '. Bila diganti, semuanya ikut berganti.'));
         form.appendChild(nameLabel);
+
+        var subInput = el('input', 'field wide');
+        subInput.type = 'text';
+        subInput.id = 'loc-sub';
+        subInput.autocomplete = 'off';
+        subInput.autocapitalize = 'none';
+        subInput.spellcheck = false;
+        subInput.placeholder = 'ka, ki, tg, ka1';
+        subInput.value = existing && existing.sub || '';
+        if (existing || parent) {
+          var subLabelBox = form.appendChild(el('label', ''));
+          subLabelBox.appendChild(el('span', 'label', 'Kode sub-lokasi' + (existing ? ' (boleh kosong)' : '')));
+          subLabelBox.appendChild(subInput);
+        }
 
         var select = el('select', 'field wide');
         select.id = 'loc-method';
@@ -1208,7 +1333,7 @@
           o.value = m.id;
           select.appendChild(o);
         });
-        select.value = existing ? existing.method : (from || index.methods[0].id);
+        select.value = existing ? existing.method : (from || params.get('method') || index.methods[0].id);
         select.disabled = !!existing;
         var methodLabel = el('label', '');
         methodLabel.appendChild(el('span', 'label', 'Metode'));
@@ -1269,6 +1394,10 @@
           var name = nameInput.value.trim();
           nameInput.classList.toggle('invalid', !name);
           if (!name) return notify('Isi nama lokasi.', 'error');
+          var sub = subInput.value.trim().replace(/\s+/g, ' ');
+          subInput.classList.toggle('invalid', !!parent && !sub);
+          if (parent && !sub) return notify('Isi kode sub-lokasi, misalnya ka.', 'error');
+          var full = KDStore.fullName(name, sub);
           var values = {}, wrong = [];
           KDFiles.locationVars(method).forEach(function (v) {
             var n = readNum(inputs[v.id].value);
@@ -1284,16 +1413,22 @@
           }
 
           // ganti nama: riwayat pengukuran ikut ke nama baru
-          KDStore.saveLocation(name, { method: method.id, values: values }, existing ? editName : null).then(function (free) {
+          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub }, existing ? editName : null).then(function (free) {
             if (!free) {
-              nameInput.classList.add('invalid');
-              return notify('Nama "' + name + '" sudah dipakai lokasi lain.', 'error');
+              (sub ? subInput : nameInput).classList.add('invalid');
+              return notify('"' + full + '" sudah ada. Pakai nama atau kode lain.', 'error');
             }
-            location.replace('?m=' + encodeURIComponent(method.id) + '&loc=' + encodeURIComponent(name));
+            location.replace('?m=' + encodeURIComponent(method.id) + '&loc=' + encodeURIComponent(full));
           }, function (e) { notify('GAGAL disimpan: ' + saveError(e) + '.', 'error'); });
         });
 
         if (existing) {
+          var edited = false;
+          form.addEventListener('input', function () { edited = true; });
+          form.appendChild(button('action secondary', 'Tambah sub-lokasi', function () {
+            if (edited && !confirm('Perubahan di layar ini belum disimpan. Lanjut tanpa menyimpan?')) return;
+            location.href = '?new=1&building=' + encodeURIComponent(base) + '&method=' + encodeURIComponent(existing.method);
+          }));
           form.appendChild(button('action danger', 'Hapus lokasi ini', function () {
             if (!confirm('Hapus lokasi "' + editName + '"? Catatan pengukurannya tidak ikut terhapus.')) return;
             KDStore.removeLocation(editName).then(function () { location.replace('./index.html'); }, function () {
@@ -1310,6 +1445,7 @@
         return fetchYaml('./methods/index.yaml');
       }).then(function (index) {
         if (params.get('edit') || params.get('new')) return showLocationForm(index, params);
+        if (params.get('building')) return showBuilding(index, params.get('building'));
         if (params.get('sort')) return showSort();
         if (params.get('log')) return showLog(index);
         if (params.get('record')) return showRecordForm(index, params);
@@ -1326,8 +1462,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.13',
+        version: 'v3.14',
         notes: [
+          'Satu bangunan bisa punya beberapa sub-lokasi (ka, ki, tg, dan lainnya), ditambah lewat Ubah lokasi. Debit tiap sub-lokasi dan jumlahnya terlihat bersama',
           'Koreksi peilschaal miring per lokasi, untuk hulu dan hilir',
           'Lokasi yang sering diukur bisa disematkan dan diurutkan di atas beranda, lewat tombol "Atur urutan"'
         ]

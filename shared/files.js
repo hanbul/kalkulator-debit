@@ -4,8 +4,8 @@
 (function (root) {
   'use strict';
 
-  var LOG_HEADER = ['waktu', 'lokasi', 'metode', 'parameter', 'Q (l/s)', 'cara_baca', 'foto', 'keterangan'];
-  var LOC_HEADER = ['lokasi', 'metode', 'parameter'];
+  var LOG_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'parameter', 'Q (l/s)', 'cara_baca', 'foto', 'keterangan'];
+  var LOC_HEADER = ['lokasi', 'sub_lokasi', 'metode', 'parameter'];
 
   function utf8(text) { return new TextEncoder().encode(text); }
 
@@ -113,9 +113,13 @@
       : 'Q tidak cocok: hitung ulang ' + r.recalc.toFixed(2).replace('.', ',') + ' l/s';
   }
 
+  function subOf(locs, name) { return locs[name] && locs[name].sub || ''; }
+
   // Q tetap angka dan waktu tetap Date; penulis CSV/Excel yang mengubah bentuknya
-  function logRow(r, methods) {
-    return [new Date(r.t), r.loc, r.m + '@' + r.ver, packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r)];
+  // locs: daftar lokasi, untuk memisahkan "BMK1 ka" menjadi BMK1 dan ka
+  function logRow(r, methods, locs) {
+    var sub = subOf(locs, r.loc);
+    return [new Date(r.t), root.KDStore.building(r.loc, sub), sub, r.m + '@' + r.ver, packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r)];
   }
 
   // ----- CSV: pemisah kolom ";", desimal selalu titik, tanpa pemisah ribuan
@@ -129,13 +133,13 @@
     // BOM agar Excel membaca UTF-8
     return '\ufeff' + [header].concat(rows).map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n') + '\r\n';
   }
-  function logCsv(rows, methods) {
-    return csv(LOG_HEADER, rows.map(function (r) { return logRow(r, methods); }));
+  function logCsv(rows, methods, locs) {
+    return csv(LOG_HEADER, rows.map(function (r) { return logRow(r, methods, locs); }));
   }
   function locationsCsv(locs, methods) {
     return csv(LOC_HEADER, Object.keys(locs).map(function (name) {
       var l = locs[name], m = methods[l.method];
-      return [name, m ? l.method + '@' + m.version : l.method, packParams(m, l.values)];
+      return [root.KDStore.building(name, l.sub), l.sub || '', m ? l.method + '@' + m.version : l.method, packParams(m, l.values)];
     }));
   }
 
@@ -251,8 +255,8 @@
       { name: 'xl/worksheets/sheet1.xml', data: sheet }
     ], CT + 'sheet');
   }
-  function logXlsx(rows, methods) {
-    return xlsx('Pengukuran', LOG_HEADER, rows.map(function (r) { return logRow(r, methods); }), [20, 20, 20, 50, 12, 11, 14, 60]);
+  function logXlsx(rows, methods, locs) {
+    return xlsx('Pengukuran', LOG_HEADER, rows.map(function (r) { return logRow(r, methods, locs); }), [20, 20, 12, 20, 50, 12, 11, 14, 60]);
   }
 
   // ----- cadangan lengkap: data.json (untuk dipulihkan) + CSV (untuk dibaca)
@@ -270,14 +274,14 @@
         format: 'kalkulator-debit', version: 1, created: new Date().toISOString(),
         from: options.from || '', to: options.to || '',
         locations: Object.keys(data.locations).map(function (name) {
-          return { name: name, method: data.locations[name].method, values: data.locations[name].values };
+          return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub };
         }),
         measurements: rows,
         photos: photos.map(function (p) { return { id: p.id, type: p.type, file: photoFile(p.id) }; })
       };
       return zip([
         { name: 'data.json', data: JSON.stringify(json, null, 1) },
-        { name: 'pengukuran.csv', data: logCsv(rows, methods) },
+        { name: 'pengukuran.csv', data: logCsv(rows, methods, data.locations) },
         { name: 'lokasi.csv', data: locationsCsv(data.locations, methods) }
       ].concat(photos.map(function (p, i) { return { name: photoFile(p.id), data: new Uint8Array(blobs[i]) }; })));
     });
@@ -388,7 +392,9 @@
         if (!values || typeof l.name !== 'string' || !l.name || typeof l.method !== 'string') {
           return out.skipped.push('Lokasi ' + (isObject(l) && l.name || 'ke-' + (i + 1)) + ': isi tidak benar');
         }
-        out.locations.push({ name: l.name, method: l.method, values: values });
+        var loc = { name: l.name, method: l.method, values: values };
+        if (typeof l.sub === 'string' && l.sub && l.name.length > l.sub.length + 1 && l.name.slice(-l.sub.length - 1) === ' ' + l.sub) loc.sub = l.sub;
+        out.locations.push(loc);
       });
 
       var seen = Object.create(null);
@@ -444,15 +450,19 @@
   }
 
   // CSV lokasi -> [{ name, method, values }] atau [{ name, error }] per baris
-  function readLocations(bytes, methods) {
+  // locs: lokasi di ponsel; berkas lama tanpa kolom sub_lokasi mempertahankan kode yang sudah ada
+  function readLocations(bytes, methods, locs) {
     var text;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
     catch (e) { text = new TextDecoder('windows-1252').decode(bytes); } // disimpan ulang oleh Excel lama
     var rows = parseCsv(text), seen = Object.create(null);
     var head = (rows.shift() || []).map(function (h) { return h.trim().toLowerCase(); });
-    if (head.slice(0, 3).join(';') !== LOC_HEADER.join(';')) throw new Error('Baris judul harus: ' + LOC_HEADER.join(';'));
+    var hasSub = head[1] === 'sub_lokasi';
+    if (!hasSub) head.splice(1, 0, 'sub_lokasi');
+    if (head.slice(0, 4).join(';') !== LOC_HEADER.join(';')) throw new Error('Baris judul harus: ' + LOC_HEADER.join(';'));
     return rows.map(function (cells) {
-      var name = (cells[0] || '').trim(), id = (cells[1] || '').trim(), values = {}, error = '';
+      var base = (cells[0] || '').trim(), sub = hasSub ? (cells.splice(1, 1)[0] || '').trim() : subOf(locs || {}, base);
+      var name = hasSub && base ? root.KDStore.fullName(base, sub) : base, id = (cells[1] || '').trim(), values = {}, error = '';
       var at = id.split('@'), m = methods[at[0]];
       if (!name) error = 'nama lokasi kosong';
       else if (seen[name]) error = 'nama lokasi dobel';
@@ -477,13 +487,16 @@
       });
       var problem = error ? null : staticProblem(m, values);
       if (problem) error = problem.message;
-      return error ? { name: name, error: error } : { name: name, method: m.id, values: values };
+      if (error) return { name: name, error: error };
+      var loc = { name: name, method: m.id, values: values };
+      if (sub) loc.sub = sub;
+      return loc;
     });
   }
 
   function sameLocation(a, b) {
     var va = withDefaults(a.values), vb = withDefaults(b.values), ka = Object.keys(va);
-    return a.method === b.method && ka.length === Object.keys(vb).length && ka.every(function (k) {
+    return a.method === b.method && (a.sub || '') === (b.sub || '') && ka.length === Object.keys(vb).length && ka.every(function (k) {
       return readNum(va[k]) === readNum(vb[k]) || parseFloat(va[k]) === parseFloat(vb[k]);
     });
   }

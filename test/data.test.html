@@ -87,6 +87,29 @@
       await S.removeLocation('BMK2');
       eq('sematan: hapus lokasi ikut lepas', await S.pins(), ['Z']);
       eq('hapus lokasi: catatan tetap', [Object.keys(await S.locations()).length, await S.count()], [0, 2]);
+      // sub-lokasi: ganti nama bangunan membawa semua kode dan catatannya
+      await S.clearMeasurements();
+      const point = (sub, b) => ({ method: 'pintu-sorong', values: { b, cc: '0.6' }, ...(sub ? { sub } : {}) });
+      await S.saveLocation('B1', point('', '1'), null);
+      await S.saveLocation('B1', point('ka', '2'), null);
+      await S.saveLocation('B1', point('ki 2', '3'), null);
+      eq('sub: kode dobel ditolak', await S.saveLocation('B1', point('ka', '9'), null), false);
+      for (const loc of ['B1', 'B1 ka', 'B1 ki 2']) await S.addMeasurement({ ...extra, id: S.newId(), loc });
+      await S.savePins(['B1']);
+      await S.saveLocation('B1 ka', point('ka', '2'), 'B1 ka'); // nama baru sengaja sama dengan sub-lokasi lama
+      eq('sub: ganti nama bangunan', Object.keys(await S.locations()).sort(), ['B1 ka', 'B1 ka ka', 'B1 ka ki 2']);
+      eq('sub: isi tidak tertukar', Object.values(await S.locations()).map(l => [l.sub || '', l.values.b]).sort(), [['', '1'], ['ka', '2'], ['ki 2', '3']]);
+      eq('sub: catatan ikut', (await S.measurements()).map(r => r.loc).sort(), ['B1 ka', 'B1 ka ka', 'B1 ka ki 2']);
+      eq('sub: sematan ikut', await S.pins(), ['B1 ka']);
+      await S.saveLocation('B1 ka', point('tg', '2'), 'B1 ka ka');
+      eq('sub: ganti kode hanya satu titik', Object.keys(await S.locations()).sort(), ['B1 ka', 'B1 ka ki 2', 'B1 ka tg']);
+      await S.removeLocation('B1 ka');
+      eq('sub: sematan tetap selama ada titik lain', await S.pins(), ['B1 ka']);
+      await S.saveLocation('LAMA ka', point('', '5'), null);
+      await S.saveLocation('LAMA', point('ka', '5'), 'LAMA ka');
+      eq('sub: lokasi lama digabung', (await S.locations())['LAMA ka'].sub, 'ka');
+      for (const n of Object.keys(await S.locations())) await S.removeLocation(n);
+      eq('sub: hapus semua melepas sematan', await S.pins(), []);
       await S.clearMeasurements();
       S.close();
       await S.open(DB, oldData);
@@ -104,18 +127,18 @@
 
     async function testExport(methods) {
       eq('crc32 nilai baku', F.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
-      const text = F.logCsv([rec(), rec({ loc: 'A;"B"', warn: ['x', 'y'], recalc: 5, photo: 'p1' })], methods).split('\r\n');
-      eq('CSV judul', text[0], '\ufeffwaktu;lokasi;metode;parameter;Q (l/s);cara_baca;foto;keterangan');
-      eq('CSV baris', text[1], '2026-12-22 14:05:33;BMK1;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;;Bebas');
+      const text = F.logCsv([rec(), rec({ loc: 'A;"B"', warn: ['x', 'y'], recalc: 5, photo: 'p1' })], methods, {}).split('\r\n');
+      eq('CSV judul', text[0], '\ufeffwaktu;lokasi;sub_lokasi;metode;parameter;Q (l/s);cara_baca;foto;keterangan');
+      eq('CSV baris', text[1], '2026-12-22 14:05:33;BMK1;;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;;Bebas');
       eq('CSV tanda kutip, peringatan, foto', text[2],
-        '2026-12-22 14:05:33;"A;""B""";pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;foto/p1.jpg;Bebas | x | y | Q tidak cocok: hitung ulang 5,00 l/s');
+        '2026-12-22 14:05:33;"A;""B""";;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;foto/p1.jpg;Bebas | x | y | Q tidak cocok: hitung ulang 5,00 l/s');
       const edited = rec({ edited: new Date(2026, 11, 23, 8, 0, 1).toISOString() });
-      log(F.logCsv([edited], methods).includes(';Bebas | Diubah 2026-12-23 08:00:01\r\n'), 'CSV: tanda diubah');
-      eq('CSV lokasi', F.locationsCsv(oldData.locations, methods), '\ufefflokasi;metode;parameter\r\nBMK1;pintu-sorong@1.0;b_cm=150|cc=0.61\r\n');
-      const sheet = new TextDecoder().decode(await bytes(F.logXlsx([rec({ loc: 'A & <B>' })], methods)));
+      log(F.logCsv([edited], methods, {}).includes(';Bebas | Diubah 2026-12-23 08:00:01\r\n'), 'CSV: tanda diubah');
+      eq('CSV lokasi', F.locationsCsv(oldData.locations, methods), '\ufefflokasi;sub_lokasi;metode;parameter\r\nBMK1;;pintu-sorong@1.0;b_cm=150|cc=0.61\r\n');
+      const sheet = new TextDecoder().decode(await bytes(F.logXlsx([rec({ loc: 'A & <B>' })], methods, {})));
       const serial = Date.UTC(2026, 11, 22, 14, 5, 33) / 864e5 + 25569;
       log(sheet.includes('<c r="A2" s="2"><v>' + serial + '</v></c>'), 'xlsx: waktu sebagai tanggal');
-      log(sheet.includes('<c r="E2" s="3"><v>1117.8910470472824</v></c>'), 'xlsx: Q sebagai angka');
+      log(sheet.includes('<c r="F2" s="3"><v>1117.8910470472824</v></c>'), 'xlsx: Q sebagai angka');
       log(sheet.includes('A &amp; &lt;B&gt;'), 'xlsx: tanda khusus aman');
     }
 
@@ -225,7 +248,7 @@
       eq('titik nol: isian per metode', ['pintu-sorong', 'ambang-lebar', 'debit-umum'].map(id => F.gaugeVars(methods[id]).length), [4, 4, 0]);
       eq('titik nol: hanya dicatat bila bukan 0', F.addGauge(gate, { h1_nol: '0', h2_nol: '2' }, { h1: '9' }), { h1: '9', h2_nol: '2' });
       const zeroRow = rec({ in: zeroIn });
-      log(F.logCsv([zeroRow], methods).includes('h1_cm=105.3|h2_cm=37|a_cm=30|b_cm=150|cc=0.61|h1_nol_cm=5.3|h2_nol_cm=-3'), 'titik nol: bacaan asli dan koreksi di CSV');
+      log(F.logCsv([zeroRow], methods, {}).includes('h1_cm=105.3|h2_cm=37|a_cm=30|b_cm=150|cc=0.61|h1_nol_cm=5.3|h2_nol_cm=-3'), 'titik nol: bacaan asli dan koreksi di CSV');
       const zeroLocs = { B: { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_nol: '5.3', h2_nol: '-3', h1_min: '10', h1_max: '200' } } };
       eq('titik nol: CSV lokasi bolak-balik', F.readLocations(enc(F.locationsCsv(zeroLocs, methods)), methods)[0].values, zeroLocs.B.values);
       const zeroBack = await F.readBackup(await bytes(await F.backup({ locations: zeroLocs, measurements: [zeroRow], photos: [] }, methods, {})), methods);
@@ -237,9 +260,18 @@
       eq('miring: 50 cm', ['1', '1.5', '2', '0'].map(depth), ['35,36', '27,74', '22,36'].map(t => 'Setelah koreksi peilschaal: hulu ' + t + ' cm').concat(''));
       const near = (name, a, b) => log(Math.abs(a - b) < 1e-4, name + ' ' + a);
       near('miring: titik nol dan lereng, hulu dan hilir', q('pintu-sorong', { ...plainIn, h1: '185.2775638', h1_nol: '5', h1_miring: '1.5', h2: '56.5685425', h2_miring: '1' }), q('pintu-sorong', plainIn));
+      // sub-lokasi di berkas
+      const subLocs = { 'BMK1 ka': { method: 'pintu-sorong', values: { b: '150', cc: '0.61' }, sub: 'ka' }, BMK1: { method: 'debit-umum', values: { h0: '0', C: '2', a: '1.5' } } };
+      const subCsv = F.locationsCsv(subLocs, methods);
+      log(subCsv.includes('\r\nBMK1;ka;pintu-sorong@1.0;') && subCsv.includes('\r\nBMK1;;debit-umum@1.0;'), 'sub: kolom di CSV lokasi');
+      eq('sub: CSV lokasi bolak-balik', F.readLocations(enc(subCsv), methods).map(l => [l.name, l.sub]), [['BMK1 ka', 'ka'], ['BMK1', undefined]]);
+      eq('sub: CSV lama mempertahankan kode', F.readLocations(enc(H + 'BMK1 ka;pintu-sorong;b_cm=150|cc=0.61'), methods, subLocs)[0].sub, 'ka');
+      log(F.logCsv([rec({ loc: 'BMK1 ka' })], methods, subLocs).includes(';BMK1;ka;pintu-sorong@1.0;'), 'sub: kolom di CSV pengukuran');
+      const subBack = await F.readBackup(await bytes(await F.backup({ locations: subLocs, measurements: [], photos: [] }, methods, {})), methods);
+      eq('sub: ikut cadangan', subBack.locations.map(l => l.sub), ['ka', undefined]);
       err('A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=-1', 'tidak boleh minus');
       eq('miring: CSV lokasi', F.readLocations(enc(H + 'A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=1,5'), methods)[0].values, { b: '150', cc: '0.6', h1_miring: '1.5' });
-      await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods)), methods), 'Baris judul');
+      await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods, {})), methods), 'Baris judul');
     }
 
     (async () => {

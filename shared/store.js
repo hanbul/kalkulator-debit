@@ -1,6 +1,8 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
-// locations:    { name, method, values }
+// locations:    { name, method, values, sub? }
+//   sub = kode sub-lokasi yang diketik pengguna ("ka", "ki2"); name = bangunan + ' ' + sub ("BMK1 ka").
+//   Tanpa sub, lokasi itu bangunannya sendiri. Catatan hanya menyimpan name.
 //   values = dimensi + koreksi peilschaal (h1_nol, h1_miring, h2_nol, h2_miring; tidak ada = 0)
 //     + batas wajar bacaan (h1_min, h1_max; tidak ada = 0 dan 100)
 // measurements: { id, t, loc, m, ver, in, Q, ls, note, warn, read, photo, recalc?, edited? }
@@ -9,7 +11,7 @@
 //   recalc = Q hasil hitung ulang (l/s), hanya bila berbeda saat impor;
 //   edited = waktu terakhir catatan diubah, hanya bila pernah diubah
 // photos:       { id, type, blob } — disiapkan untuk fase 6
-// meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama lokasi yang disematkan, berurutan
+// meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama bangunan yang disematkan, berurutan
 (function (root) {
   'use strict';
 
@@ -112,11 +114,17 @@
     });
   }
 
-  // { nama: { method, values } }
+  function fullName(base, sub) { return sub ? base + ' ' + sub : base; }
+  function building(name, sub) { return sub ? name.slice(0, -sub.length - 1) : name; }
+
+  // { nama: { method, values, sub? } }
   function locations() {
     return getAll('locations').then(function (rows) {
       var o = Object.create(null);
-      rows.forEach(function (r) { o[r.name] = { method: r.method, values: r.values }; });
+      rows.forEach(function (r) {
+        o[r.name] = { method: r.method, values: r.values };
+        if (r.sub) o[r.name].sub = r.sub;
+      });
       return o;
     });
   }
@@ -148,27 +156,45 @@
     });
   }
 
-  // oldName: nama sebelum diubah; riwayat pengukurannya ikut ke nama baru.
+  // base: nama bangunan; loc.sub: kode sub-lokasi; oldName: nama lengkap sebelum diubah.
+  // Riwayat pengukuran ikut ke nama baru. Nama bangunan diganti untuk semua sub-lokasinya.
   // Hasil false bila nama sudah dipakai lokasi lain.
-  function saveLocation(name, loc, oldName) {
+  function saveLocation(base, loc, oldName) {
     return transact(['locations', 'measurements', 'meta'], 'readwrite', function (tx, set) {
-      var ls = tx.objectStore('locations');
-      ls.get(name).onsuccess = function (e) {
-        if (e.target.result && name !== oldName) return set(false);
+      var ls = tx.objectStore('locations'), log = tx.objectStore('measurements');
+      function make(from, to) {
+        var row = { name: fullName(base, from.sub), method: from.method, values: from.values };
+        if (from.sub) row.sub = from.sub;
+        return { from: to, row: row };
+      }
+      ls.getAll().onsuccess = function (e) {
+        var rows = e.target.result;
+        var old = oldName ? rows.filter(function (r) { return r.name === oldName; })[0] : null;
+        var oldBase = old ? building(oldName, old.sub) : base;
+        var moves = [make(loc, old ? oldName : null)];
+        if (oldBase !== base) {
+          rows.forEach(function (r) { if (r !== old && building(r.name, r.sub) === oldBase) moves.push(make(r, r.name)); });
+        }
+        var froms = moves.map(function (m) { return m.from; }), names = moves.map(function (m) { return m.row.name; });
+        var taken = names.some(function (n, i) { return names.indexOf(n) !== i; }) ||
+          rows.some(function (r) { return froms.indexOf(r.name) < 0 && names.indexOf(r.name) >= 0; });
+        if (taken) return set(false);
         set(true);
-        ls.put({ name: name, method: loc.method, values: loc.values });
-        if (!oldName || oldName === name) return;
-        ls.delete(oldName);
-        changePins(tx, function (list) { return list.map(function (n) { return n === oldName ? name : n; }); });
-        var range = root.IDBKeyRange.bound([oldName, ''], [oldName, '\uffff']);
-        tx.objectStore('measurements').index('loc_t').openCursor(range).onsuccess = function (ev) {
-          var c = ev.target.result;
-          if (!c) return;
-          var row = c.value;
-          row.loc = name;
-          c.update(row);
-          c.continue();
-        };
+        moves.forEach(function (m) { if (m.from) ls.delete(m.from); });
+        moves.forEach(function (m) { ls.put(m.row); });
+        if (oldBase !== base) {
+          changePins(tx, function (list) {
+            return list.map(function (n) { return n === oldBase ? base : n; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+          });
+        }
+        // semua catatan dibaca dulu, baru ditulis, supaya nama yang bertukar tidak tercampur
+        var renamed = moves.filter(function (m) { return m.from && m.from !== m.row.name; }), left = renamed.length, changed = [];
+        renamed.forEach(function (m) {
+          log.index('loc_t').getAll(root.IDBKeyRange.bound([m.from, ''], [m.from, '\uffff'])).onsuccess = function (ev) {
+            ev.target.result.forEach(function (r) { r.loc = m.row.name; changed.push(r); });
+            if (!--left) changed.forEach(function (r) { log.put(r); });
+          };
+        });
       };
     });
   }
@@ -178,12 +204,19 @@
   }
   function removeLocation(name) {
     return transact(['locations', 'meta'], 'readwrite', function (tx) {
-      tx.objectStore('locations').delete(name);
-      changePins(tx, function (list) { return list.filter(function (n) { return n !== name; }); });
+      var ls = tx.objectStore('locations');
+      ls.getAll().onsuccess = function (e) {
+        var base = name, others = [];
+        e.target.result.forEach(function (r) {
+          if (r.name === name) base = building(name, r.sub); else others.push(building(r.name, r.sub));
+        });
+        ls.delete(name);
+        if (others.indexOf(base) < 0) changePins(tx, function (list) { return list.filter(function (n) { return n !== base; }); });
+      };
     });
   }
 
-  // lokasi yang disematkan di atas beranda, menurut urutan pengguna
+  // bangunan yang disematkan di atas beranda, menurut urutan pengguna
   function pins() {
     return transact(['meta'], 'readonly', function (tx, set) {
       tx.objectStore('meta').get('pins').onsuccess = function (e) { set(e.target.result ? e.target.result.v : []); };
@@ -223,7 +256,7 @@
   function putLocations(rows) { return write('locations', function (s) { rows.forEach(function (r) { s.put(r); }); }); }
 
   root.KDStore = {
-    open: open, newId: newId, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
+    open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
