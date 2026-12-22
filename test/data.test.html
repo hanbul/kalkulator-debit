@@ -108,6 +108,10 @@
       await S.saveLocation('LAMA ka', point('', '5'), null);
       await S.saveLocation('LAMA', point('ka', '5'), 'LAMA ka');
       eq('sub: lokasi lama digabung', (await S.locations())['LAMA ka'].sub, 'ka');
+      // beberapa sub-lokasi sekaligus: semua atau tidak sama sekali
+      const many = async () => Object.keys(await S.locations()).filter(n => /^M1/.test(n)).sort();
+      eq('sub: tiga sekaligus', [await S.saveLocation('M1', { ...point('ka', '3'), subs: ['ka', 'ki', 'tg'] }, null), await many(), (await S.locations())['M1 tg'].sub], [true, ['M1 ka', 'M1 ki', 'M1 tg'], 'tg']);
+      eq('sub: satu kode sudah ada, tidak ada yang tersimpan', [await S.saveLocation('M1', { ...point('kb', '3'), subs: ['kb', 'ki'] }, null), await many()], [false, ['M1 ka', 'M1 ki', 'M1 tg']]);
       // setelan umum
       eq('setelan: awal', await S.settings(), { gap: 60, by: '' });
       await S.saveSettings({ gap: 30, by: 'Budi; "A"' });

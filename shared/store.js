@@ -164,15 +164,17 @@
   }
 
   // base: nama bangunan; loc.sub: kode sub-lokasi; oldName: nama lengkap sebelum diubah.
+  // loc.subs (hanya lokasi baru): beberapa kode sekaligus dengan isi yang sama; semua tersimpan atau tidak sama sekali.
   // Riwayat pengukuran ikut ke nama baru. Nama bangunan diganti untuk semua sub-lokasinya.
   // loc.sharedH1 (bila diisi) berlaku untuk seluruh bangunan.
   // Hasil false bila nama sudah dipakai lokasi lain.
   function saveLocation(base, loc, oldName) {
     return transact(['locations', 'measurements', 'meta'], 'readwrite', function (tx, set) {
       var ls = tx.objectStore('locations'), log = tx.objectStore('measurements');
-      function make(from, to) {
-        var row = { name: fullName(base, from.sub), method: from.method, values: from.values };
-        if (from.sub) row.sub = from.sub;
+      function make(from, to, code) {
+        var sub = code === undefined ? from.sub : code;
+        var row = { name: fullName(base, sub), method: from.method, values: from.values };
+        if (sub) row.sub = sub;
         if (from.units && Object.keys(from.units).length) row.units = from.units;
         setShared(row, loc.sharedH1 === undefined ? from.sharedH1 : loc.sharedH1);
         return { from: to, row: row };
@@ -182,7 +184,7 @@
         var rows = e.target.result;
         var old = oldName ? rows.filter(function (r) { return r.name === oldName; })[0] : null;
         var oldBase = old ? building(oldName, old.sub) : base;
-        var moves = [make(loc, old ? oldName : null)];
+        var moves = loc.subs && !old ? loc.subs.map(function (code) { return make(loc, null, code); }) : [make(loc, old ? oldName : null)];
         if (oldBase !== base) {
           rows.forEach(function (r) { if (r !== old && building(r.name, r.sub) === oldBase) moves.push(make(r, r.name)); });
         }
