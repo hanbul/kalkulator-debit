@@ -591,14 +591,16 @@
         }
 
         var groups = buildings(locs), names = splitNames(groups, pins), cards = [], heads = [];
-        var byTime = storageGet('kd-sort') === 'waktu';
-        if (byTime) {
-          var newest = Object.create(null); // pengukuran terakhir tiap bangunan; '' bila belum ada
-          names.others.forEach(function (base) {
-            newest[base] = groups[base].map(function (n) { return lasts[n] ? lasts[n].t : ''; }).sort().pop();
-          });
-          names.others.sort(function (a, b) { return newest[a] === newest[b] ? compareNames(a, b) : newest[a] < newest[b] ? 1 : -1; });
-        }
+        // urutan: nama (A-Z), nama-balik, waktu (terbaru di atas), waktu-balik
+        var sorted = String(storageGet('kd-sort') || 'nama').split('-'), byTime = sorted[0] === 'waktu', flip = sorted[1] ? -1 : 1;
+        var newest = Object.create(null); // pengukuran terakhir tiap bangunan; '' bila belum ada
+        names.others.forEach(function (base) {
+          newest[base] = groups[base].map(function (n) { return lasts[n] ? lasts[n].t : ''; }).sort().pop();
+        });
+        names.others.sort(function (a, b) {
+          if (!byTime) return compareNames(a, b) * flip;
+          return newest[a] === newest[b] ? compareNames(a, b) : (newest[a] < newest[b] ? 1 : -1) * flip;
+        });
         if (names.pinned.length) {
           heads.push(menu.appendChild(el('div', 'menu-head', 'Disematkan')));
           names.pinned.forEach(addLocation);
@@ -637,15 +639,17 @@
         box.appendChild(el('a', 'action', 'Tambah lokasi')).href = '?new=1';
         if (Object.keys(groups).length < 2) return;
         box.appendChild(el('div', 'section-label', 'Urutkan menurut'));
-        function sortChoice(text, value, chosen) {
-          var b = box.appendChild(button('action secondary', (chosen ? '✓ ' : '') + text, function () {
-            if (!storageSet('kd-sort', value)) return alert('Urutan gagal disimpan.');
+        // ketuk pilihan yang sedang dipakai: arahnya berbalik
+        function sortChoice(text, order, back, value, chosen) {
+          var b = box.appendChild(button('action secondary', (chosen ? '✓ ' : '') + text + ' (' + (chosen && flip < 0 ? back : order) + ')', function () {
+            if (!storageSet('kd-sort', chosen && flip > 0 ? value + '-balik' : value)) return alert('Urutan gagal disimpan.');
             location.reload();
           }));
           b.setAttribute('aria-pressed', chosen);
         }
-        sortChoice('Nama', 'nama', !byTime);
-        sortChoice('Waktu pengisian, terbaru di atas', 'waktu', byTime);
+        sortChoice('Nama', 'A–Z', 'Z–A', 'nama', !byTime);
+        sortChoice('Waktu pengisian', 'terbaru di atas', 'terlama di atas', 'waktu', byTime);
+        box.appendChild(el('div', 'empty', 'Ketuk sekali lagi untuk membalik urutan.'));
         box.appendChild(el('div', 'section-label', 'Lokasi yang disematkan selalu paling atas'));
         box.appendChild(el('a', 'action secondary', 'Sematkan lokasi')).href = '?sort=1';
       }
@@ -1759,8 +1763,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.22',
+        version: 'v3.23',
         notes: [
+          'Urutan lokasi bisa dibalik: ketuk lagi pilihan urutan yang sedang dipakai',
           'Menu ⋮ di samping kotak cari: tambah lokasi, urutkan menurut nama atau waktu pengisian, sematkan. Hitung cepat juga punya kotak cari',
           'Grafik debit: judul sumbu "Debit (l/s)"',
           'Isian yang belum dicatat tidak lagi hilang saat pindah ke sub-lokasi lain',
