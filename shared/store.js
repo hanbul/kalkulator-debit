@@ -9,7 +9,7 @@
 //   recalc = Q hasil hitung ulang (l/s), hanya bila berbeda saat impor;
 //   edited = waktu terakhir catatan diubah, hanya bila pernah diubah
 // photos:       { id, type, blob } — disiapkan untuk fase 6
-// meta:         { k, v } — tanda bahwa data lama sudah dipindah
+// meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama lokasi yang disematkan, berurutan
 (function (root) {
   'use strict';
 
@@ -151,7 +151,7 @@
   // oldName: nama sebelum diubah; riwayat pengukurannya ikut ke nama baru.
   // Hasil false bila nama sudah dipakai lokasi lain.
   function saveLocation(name, loc, oldName) {
-    return transact(['locations', 'measurements'], 'readwrite', function (tx, set) {
+    return transact(['locations', 'measurements', 'meta'], 'readwrite', function (tx, set) {
       var ls = tx.objectStore('locations');
       ls.get(name).onsuccess = function (e) {
         if (e.target.result && name !== oldName) return set(false);
@@ -159,6 +159,7 @@
         ls.put({ name: name, method: loc.method, values: loc.values });
         if (!oldName || oldName === name) return;
         ls.delete(oldName);
+        changePins(tx, function (list) { return list.map(function (n) { return n === oldName ? name : n; }); });
         var range = root.IDBKeyRange.bound([oldName, ''], [oldName, '\uffff']);
         tx.objectStore('measurements').index('loc_t').openCursor(range).onsuccess = function (ev) {
           var c = ev.target.result;
@@ -175,7 +176,24 @@
   function write(store, action) {
     return transact([store], 'readwrite', function (tx) { action(tx.objectStore(store)); });
   }
-  function removeLocation(name) { return write('locations', function (s) { s.delete(name); }); }
+  function removeLocation(name) {
+    return transact(['locations', 'meta'], 'readwrite', function (tx) {
+      tx.objectStore('locations').delete(name);
+      changePins(tx, function (list) { return list.filter(function (n) { return n !== name; }); });
+    });
+  }
+
+  // lokasi yang disematkan di atas beranda, menurut urutan pengguna
+  function pins() {
+    return transact(['meta'], 'readonly', function (tx, set) {
+      tx.objectStore('meta').get('pins').onsuccess = function (e) { set(e.target.result ? e.target.result.v : []); };
+    });
+  }
+  function savePins(list) { return write('meta', function (s) { s.put({ k: 'pins', v: list }); }); }
+  function changePins(tx, change) {
+    var s = tx.objectStore('meta');
+    s.get('pins').onsuccess = function (e) { if (e.target.result) s.put({ k: 'pins', v: change(e.target.result.v) }); };
+  }
   function addMeasurement(row) { return write('measurements', function (s) { s.add(row); }); }
   function removeMeasurement(id) { return write('measurements', function (s) { s.delete(id); }); }
   // mengganti isi catatan yang sudah ada; gagal bila catatan itu sudah dihapus
@@ -206,7 +224,7 @@
 
   root.KDStore = {
     open: open, newId: newId, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
-    saveLocation: saveLocation, removeLocation: removeLocation,
+    saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
     close: function () { db.close(); }
