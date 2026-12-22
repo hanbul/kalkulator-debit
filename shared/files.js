@@ -20,53 +20,59 @@
     { id: 'h1_min', label: 'Tinggi air terendah', unit: 'cm', default: '0' },
     { id: 'h1_max', label: 'Tinggi air tertinggi', unit: 'cm', default: '100' }
   ];
-  // koreksi titik nol peilschaal: angka yang terbaca saat tinggi air sebenarnya 0
-  var ZERO = [
+  // koreksi peilschaal. nol: angka yang terbaca saat tinggi air sebenarnya 0;
+  // miring: m dari lereng 1 : m (1 tegak, m mendatar), 0 = peilschaal tegak
+  var GAUGE = [
     { id: 'h1_nol', label: 'Titik nol peilschaal hulu', unit: 'cm', default: '0' },
-    { id: 'h2_nol', label: 'Titik nol peilschaal hilir', unit: 'cm', default: '0' }
+    { id: 'h1_miring', label: 'Kemiringan peilschaal hulu (m)', unit: '', default: '0' },
+    { id: 'h2_nol', label: 'Titik nol peilschaal hilir', unit: 'cm', default: '0' },
+    { id: 'h2_miring', label: 'Kemiringan peilschaal hilir (m)', unit: '', default: '0' }
   ];
   // hanya untuk h1/h2 yang dibaca; metode dengan h0 sudah punya koreksi sendiri di rumusnya
-  function zeroVars(method) {
+  function gaugeVars(method) {
     if (!method || method.variables.static.some(function (v) { return v.id === 'h0'; })) return [];
-    return ZERO.filter(function (z) { return method.variables.dynamic.some(function (v) { return v.id + '_nol' === z.id; }); });
+    return GAUGE.filter(function (z) { return method.variables.dynamic.some(function (v) { return v.id === z.id.slice(0, 2); }); });
   }
-  function locationVars(method) { return method.variables.static.concat(zeroVars(method), RANGE); }
+  function locationVars(method) { return method.variables.static.concat(gaugeVars(method), RANGE); }
   // semua parameter yang mungkin tersimpan, untuk nama dan satuannya
-  function allVars(method) { return methodVars(method).concat(ZERO, RANGE); }
+  function allVars(method) { return methodVars(method).concat(GAUGE, RANGE); }
 
-  // Bacaan disimpan apa adanya; yang masuk rumus = bacaan − titik nol.
+  // Bacaan disimpan apa adanya; yang masuk rumus = (bacaan − titik nol) ÷ √(1 + m²),
+  // karena peilschaal miring menunjukkan panjang di sepanjang lereng.
   // Hilir di bawah titik nol dianggap 0 (tidak menahan aliran).
   function corrected(values) {
     var o = {};
     Object.keys(values).forEach(function (id) { o[id] = values[id]; });
-    ZERO.forEach(function (z) {
-      var id = z.id.slice(0, 2), zero = parseFloat(values[z.id]), n = parseFloat(values[id]);
-      if (!zero || isNaN(n)) return;
-      n = Math.round((n - zero) * 1e6) / 1e6; // buang sisa pembulatan komputer
+    ['h1', 'h2'].forEach(function (id) {
+      var zero = parseFloat(values[id + '_nol']) || 0, m = parseFloat(values[id + '_miring']) || 0, n = parseFloat(values[id]);
+      if ((!zero && !m) || isNaN(n)) return;
+      n = Math.round((n - zero) / Math.sqrt(1 + m * m) * 1e6) / 1e6; // buang sisa pembulatan komputer
       o[id] = String(id === 'h2' ? Math.max(0, n) : n);
     });
     return o;
   }
   function run(method, values) { return root.MethodEngine.run(method, corrected(values)); }
-  // "Setelah koreksi titik nol: hulu 40 cm, hilir 12 cm"; '' bila tidak ada koreksi
-  function zeroText(values) {
+  // "Setelah koreksi peilschaal: hulu 40 cm, hilir 12 cm"; '' bila tidak ada koreksi
+  function gaugeText(values) {
     var real = corrected(values);
-    var list = ZERO.filter(function (z) { return parseFloat(values[z.id]) && values[z.id.slice(0, 2)] !== undefined; }).map(function (z) {
-      return (z.id === 'h1_nol' ? 'hulu ' : 'hilir ') + real[z.id.slice(0, 2)].replace('.', ',') + ' cm';
+    var list = ['h1', 'h2'].filter(function (id) {
+      return values[id] !== undefined && (parseFloat(values[id + '_nol']) || parseFloat(values[id + '_miring']));
+    }).map(function (id) {
+      return (id === 'h1' ? 'hulu ' : 'hilir ') + String(Math.round(real[id] * 100) / 100).replace('.', ',') + ' cm';
     });
-    return list.length ? 'Setelah koreksi titik nol: ' + list.join(', ') : '';
+    return list.length ? 'Setelah koreksi peilschaal: ' + list.join(', ') : '';
   }
-  // titik nol ikut di catatan hanya bila bukan 0
-  function addZeros(method, from, values) {
-    zeroVars(method).forEach(function (z) { if (parseFloat(from[z.id])) values[z.id] = from[z.id]; else delete values[z.id]; });
+  // titik nol dan kemiringan ikut di catatan hanya bila bukan 0
+  function addGauge(method, from, values) {
+    gaugeVars(method).forEach(function (z) { if (parseFloat(from[z.id])) values[z.id] = from[z.id]; else delete values[z.id]; });
     return values;
   }
 
-  // lokasi lama belum punya titik nol dan batas: pakai angka umum
+  // lokasi lama belum punya koreksi peilschaal dan batas: pakai angka umum
   function withDefaults(values) {
     var o = {};
     Object.keys(values).forEach(function (id) { o[id] = values[id]; });
-    ZERO.concat(RANGE).forEach(function (v) { if (o[v.id] === undefined) o[v.id] = v.default; });
+    GAUGE.concat(RANGE).forEach(function (v) { if (o[v.id] === undefined) o[v.id] = v.default; });
     return o;
   }
   // teks peringatan bila bacaan h1 di luar batas lokasi; '' bila wajar
@@ -290,6 +296,8 @@
   // syarat metode yang hanya menyangkut dimensi; hasil: langkah yang dilanggar atau null
   function staticProblem(method, values) {
     var limits = withDefaults(values);
+    var bad = ['h1_miring', 'h2_miring'].filter(function (id) { return parseFloat(limits[id]) < 0; });
+    if (bad.length) return { invalid: bad, message: 'Kemiringan peilschaal tidak boleh minus. Isi 0 bila tegak.' };
     if (parseFloat(limits.h1_min) >= parseFloat(limits.h1_max)) {
       return { invalid: ['h1_min', 'h1_max'], message: 'Tinggi air terendah harus lebih kecil dari yang tertinggi.' };
     }
@@ -465,7 +473,7 @@
         else values[v.id] = value;
       });
       Object.keys(vars).forEach(function (key) {
-        if (!error && values[vars[key].id] === undefined && ZERO.concat(RANGE).indexOf(vars[key]) < 0) error = key + ' belum diisi';
+        if (!error && values[vars[key].id] === undefined && GAUGE.concat(RANGE).indexOf(vars[key]) < 0) error = key + ' belum diisi';
       });
       var problem = error ? null : staticProblem(m, values);
       if (problem) error = problem.message;
@@ -482,7 +490,7 @@
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, zeroVars: zeroVars, rangeVars: RANGE, run: run, zeroText: zeroText, addZeros: addZeros, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

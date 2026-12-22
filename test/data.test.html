@@ -221,9 +221,9 @@
       eq('titik nol: tanpa koreksi, negatif tetap ditolak', q('pintu-sorong', { ...plainIn, h2: '-1' }), 'Tinggi air di hilir tidak boleh negatif.');
       const weir = { h1: '50', h2: '10', b: '200', p: '50', L: '150' };
       eq('titik nol: ambang lebar', q('ambang-lebar', { ...weir, h1: '45', h1_nol: '-5' }), q('ambang-lebar', weir));
-      eq('titik nol: teks', [F.zeroText(zeroIn), F.zeroText(plainIn)], ['Setelah koreksi titik nol: hulu 100 cm, hilir 40 cm', '']);
-      eq('titik nol: isian per metode', ['pintu-sorong', 'ambang-lebar', 'debit-umum'].map(id => F.zeroVars(methods[id]).length), [2, 2, 0]);
-      eq('titik nol: hanya dicatat bila bukan 0', F.addZeros(gate, { h1_nol: '0', h2_nol: '2' }, { h1: '9' }), { h1: '9', h2_nol: '2' });
+      eq('titik nol: teks', [F.gaugeText(zeroIn), F.gaugeText(plainIn)], ['Setelah koreksi peilschaal: hulu 100 cm, hilir 40 cm', '']);
+      eq('titik nol: isian per metode', ['pintu-sorong', 'ambang-lebar', 'debit-umum'].map(id => F.gaugeVars(methods[id]).length), [4, 4, 0]);
+      eq('titik nol: hanya dicatat bila bukan 0', F.addGauge(gate, { h1_nol: '0', h2_nol: '2' }, { h1: '9' }), { h1: '9', h2_nol: '2' });
       const zeroRow = rec({ in: zeroIn });
       log(F.logCsv([zeroRow], methods).includes('h1_cm=105.3|h2_cm=37|a_cm=30|b_cm=150|cc=0.61|h1_nol_cm=5.3|h2_nol_cm=-3'), 'titik nol: bacaan asli dan koreksi di CSV');
       const zeroLocs = { B: { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_nol: '5.3', h2_nol: '-3', h1_min: '10', h1_max: '200' } } };
@@ -232,6 +232,13 @@
       eq('titik nol: cadangan utuh dan Q cocok', [zeroBack.different, zeroBack.measurements[0].in, zeroBack.locations[0].values], [0, zeroIn, zeroLocs.B.values]);
       eq('titik nol: lokasi lama = 0', F.sameLocation(oldData.locations.BMK1, { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_nol: '0', h2_nol: '0' } }), true);
       err('A;debit-umum;h0_cm=0|C=2|a=1.5|h1_nol_cm=5', 'tidak dikenal');
+      // peilschaal miring: 1:1 -> 0,7071; 1:1,5 -> 0,5547; 1:2 -> 0,4472
+      const depth = m => F.gaugeText({ h1: '50', h1_miring: m });
+      eq('miring: 50 cm', ['1', '1.5', '2', '0'].map(depth), ['35,36', '27,74', '22,36'].map(t => 'Setelah koreksi peilschaal: hulu ' + t + ' cm').concat(''));
+      const near = (name, a, b) => log(Math.abs(a - b) < 1e-4, name + ' ' + a);
+      near('miring: titik nol dan lereng, hulu dan hilir', q('pintu-sorong', { ...plainIn, h1: '185.2775638', h1_nol: '5', h1_miring: '1.5', h2: '56.5685425', h2_miring: '1' }), q('pintu-sorong', plainIn));
+      err('A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=-1', 'tidak boleh minus');
+      eq('miring: CSV lokasi', F.readLocations(enc(H + 'A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=1,5'), methods)[0].values, { b: '150', cc: '0.6', h1_miring: '1.5' });
       await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods)), methods), 'Baris judul');
     }
 
