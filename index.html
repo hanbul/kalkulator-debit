@@ -2,90 +2,121 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Kalkulator Debit</title>
   <meta name="theme-color" content="#3f51b5" />
   <meta name="description" content="Kalkulator debit bangunan ukur irigasi (shell metode)." />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./assets/icon-192.png" />
   <style>
-    /* Visual sama dengan debit-pintu-sorong.html (pola UI aplikasi). */
     :root {
       --bg: #efefef;
-      --surface: #f4f4f4;
       --text: #111;
       --muted: #555;
       --line: #9e9e9e;
+      --field-line: #6b6b6b;
       --accent: #3f51b5;
-      --field: #d35c9d;
       --white: #fff;
       --shadow: 0 1px 3px rgba(0,0,0,0.15);
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; } /* kalahkan display:grid/flex pada elemen tersembunyi */
     html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: Arial, Helvetica, sans-serif; }
-    body { min-height: 100vh; }
-    .appbar {
-      background: var(--accent);
-      color: var(--white);
-      padding: max(16px, env(safe-area-inset-top)) 14px 18px;
-      font-size: 24px;
-      font-weight: 700;
-      box-shadow: var(--shadow);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .info-btn {
-      width: 34px; height: 34px;
-      display: inline-flex; align-items: center; justify-content: center;
-      border-radius: 999px; color: var(--white); background: transparent;
-      flex: 0 0 auto; padding: 0; border: none; cursor: pointer;
-    }
-    .info-btn[hidden] { display: none; }
-    .info-btn svg { width: 22px; height: 22px; }
-    .info-btn:active, .info-btn:hover { background: rgba(255,255,255,0.12); }
+    button, input, select { font-family: inherit; }
     .wrap { max-width: 460px; margin: 0 auto; min-height: 100vh; background: var(--bg); }
-    .result { text-align: center; padding: 42px 16px 34px; border-bottom: 1px solid var(--line); }
-    .result-main { display: inline-flex; align-items: flex-start; gap: 8px; line-height: 1; }
-    .result-value { font-size: clamp(60px, 14vw, 76px); font-weight: 700; letter-spacing: -2px; }
-    .result-unit { font-size: 22px; padding-top: 12px; }
-    .form { padding: 26px 20px 18px; display: grid; gap: 22px; }
-    .row { display: grid; grid-template-columns: 1.4fr 92px 64px; gap: 8px; align-items: end; }
-    .label { font-size: 18px; line-height: 1.25; }
-    .field {
-      width: 100%; border: none; border-bottom: 2px solid var(--field);
-      background: transparent; font-size: 18px; padding: 4px 2px 3px;
-      color: var(--text); outline: none; border-radius: 0;
+
+    /* layar ukur & formulir lokasi: atas dan bawah tetap, hanya .form yang bergulir */
+    .wrap.fixed { height: 100vh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .wrap.fixed .form { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+    .appbar {
+      flex: 0 0 auto; background: var(--accent); color: var(--white);
+      padding: max(8px, env(safe-area-inset-top)) 6px 8px; min-height: 60px;
+      box-shadow: var(--shadow); display: flex; align-items: center; gap: 4px;
     }
-    .unit { font-size: 18px; }
-    .section-label { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
-    .notes { border-top: 1px solid var(--line); margin: 16px 0 0; padding: 14px 20px 48px; font-size: 14px; line-height: 1.35; color: #222; }
+    .titles { flex: 1; min-width: 0; padding-left: 8px; }
+    .titles span, .titles small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .titles span { font-size: 21px; font-weight: 700; }
+    .titles small { font-size: 14px; }
+    .icon-btn {
+      width: 48px; height: 48px; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 999px; color: var(--white); background: transparent; flex: 0 0 auto; padding: 0; border: none; cursor: pointer;
+    }
+    .icon-btn svg { width: 24px; height: 24px; }
+    .icon-btn:active, .icon-btn:hover { background: rgba(255,255,255,0.12); }
+
+    .result { flex: 0 0 auto; text-align: center; padding: 20px 16px 16px; border-bottom: 1px solid var(--line); }
+    .result-main { display: inline-flex; align-items: flex-start; gap: 8px; line-height: 1; }
+    .result-value { font-size: clamp(48px, 15vw, 64px); font-weight: 700; letter-spacing: -1px; }
+    .result-unit { font-size: 20px; padding-top: 6px; }
+
+    .form { padding: 14px 16px; display: grid; gap: 12px; align-content: start; }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) 116px 40px; gap: 10px; align-items: center; }
+    .label { font-size: 17px; line-height: 1.25; }
+    .hint { display: block; font-size: 14px; color: var(--muted); margin-top: 2px; }
+    .field {
+      width: 100%; height: 48px; border: 1.5px solid var(--field-line); border-radius: 8px;
+      background: var(--white); font-size: 20px; padding: 0 10px; color: var(--text);
+    }
+    .field:focus { outline: 3px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+    .field.invalid { border-color: #c62828; background: #fdecee; }
+    .field.wide { font-size: 18px; }
+    .unit { font-size: 17px; }
+    .section-label { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+    .static-row { display: flex; justify-content: space-between; gap: 16px; font-size: 16px; line-height: 1.3; }
+    .static-row b { white-space: nowrap; }
+    .notes { border-top: 1px solid var(--line); padding: 12px 0 4px; font-size: 14px; line-height: 1.4; color: #222; }
     .notes strong { display: block; margin-bottom: 4px; }
-    .status { margin-top: 10px; color: var(--muted); }
-    .actions { display: flex; gap: 10px; padding: 0 20px 20px; flex-wrap: wrap; }
-    button.action { border: none; background: var(--accent); color: white; padding: 10px 14px; border-radius: 10px; font-size: 14px; cursor: pointer; }
-    button.secondary { background: #6c757d; }
-    .error-box { margin: 0 20px 14px; padding: 10px 12px; background: #fdecee; color: #8a1f2d; border: 1px solid #efb7bf; border-radius: 10px; font-size: 14px; line-height: 1.4; display: none; white-space: pre-line; }
-    .warn-box { margin: 0 20px 14px; padding: 10px 12px; background: #fff4de; color: #8a5a00; border: 1px solid #f0c987; border-radius: 10px; font-size: 14px; line-height: 1.4; display: none; white-space: pre-line; }
-    .field.invalid { border-bottom-color: #c62828; }
-    .menu { padding: 26px 20px; display: grid; gap: 14px; }
-    .menu a { display: block; background: var(--white); border-radius: 10px; padding: 16px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
-    .menu-head { color: var(--muted); font-size: 14px; margin-top: 6px; }
-    .menu-row { display: flex; gap: 8px; }
-    .menu-row a { flex: 1; }
-    .del-btn { border: none; background: transparent; color: var(--muted); font-size: 18px; width: 44px; border-radius: 10px; cursor: pointer; }
-    .del-btn:active, .del-btn:hover { background: rgba(0,0,0,0.06); }
-    .menu-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .status { margin-top: 6px; color: var(--muted); }
+
+    .notif {
+      flex: 0 0 auto; min-height: 44px; max-height: 112px; overflow-y: auto; padding: 8px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      border-top: 1px solid var(--line); font-size: 15px; line-height: 1.35; white-space: pre-line;
+    }
+    .notif.error { background: #fdecee; color: #8a1f2d; }
+    .notif.warn { background: #fff4de; color: #6b4700; }
+    .notif.ok { background: #e3f3e5; color: #1b5e20; }
+    .notif button { flex: 0 0 auto; min-height: 40px; border: 1.5px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font-size: 15px; padding: 0 12px; cursor: pointer; }
+
+    .actions { flex: 0 0 auto; display: grid; grid-template-columns: 1fr 2fr; gap: 10px; padding: 8px 16px max(10px, env(safe-area-inset-bottom)); }
+    .action {
+      display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px;
+      border: none; border-radius: 10px; background: var(--accent); color: var(--white);
+      font-size: 17px; font-weight: 700; padding: 8px 12px; cursor: pointer; text-decoration: none; text-align: center;
+    }
+    .action.secondary { background: var(--white); color: var(--text); border: 1.5px solid var(--field-line); font-weight: 400; }
+    .action.danger { background: var(--white); color: #b3261e; border: 1.5px solid #b3261e; font-weight: 400; }
+
+    /* ruang sempit (keyboard terbuka): hasil menjadi satu baris */
+    .compact .appbar { min-height: 48px; padding-top: 0; padding-bottom: 0; }
+    .compact .titles span { font-size: 18px; }
+    .compact .titles small { font-size: 12px; }
+    .compact .result { padding: 6px 16px; }
+    .compact .result-value { font-size: 30px; }
+    .compact .result-unit { font-size: 16px; padding-top: 10px; }
+    .compact .form { padding-top: 8px; gap: 8px; }
+    .compact .notif { min-height: 36px; max-height: 62px; padding-top: 4px; padding-bottom: 4px; }
+    .compact .actions { padding-top: 6px; padding-bottom: 6px; }
+    .compact .action { min-height: 48px; }
+
+    .menu { padding: 16px; display: grid; gap: 10px; }
+    .menu-head { color: var(--muted); font-size: 15px; margin-top: 10px; }
+    .card { display: block; background: var(--white); border-radius: 10px; padding: 14px 16px; min-height: 52px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
+    .card small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+    .empty { color: var(--muted); font-size: 15px; line-height: 1.4; }
+    .home-extra { padding: 0 16px 24px; }
+
     .info-dialog { border: none; padding: 0; background: transparent; max-width: min(94vw, 420px); width: 100%; }
     .info-dialog::backdrop { background: rgba(0,0,0,0.35); }
     dialog:not([open]) { display: none; }
     dialog[open] { display: block; }
     .dialog-card { background: #fff; color: #111; border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,0.28); overflow: hidden; }
-    .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 10px; border-bottom: 1px solid #e5e5e5; }
+    .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 10px 18px; border-bottom: 1px solid #e5e5e5; }
     .dialog-head h2 { margin: 0; font-size: 20px; }
-    .dialog-body { padding: 14px 18px 20px; font-size: 15px; line-height: 1.45; max-height: 72vh; overflow: auto; }
-    .close-btn { color: #444; font-size: 20px; width: 34px; height: 34px; border-radius: 999px; border: none; background: transparent; cursor: pointer; }
+    .dialog-body { padding: 14px 18px 20px; font-size: 15px; line-height: 1.45; max-height: 72vh; overflow: auto; overflow-wrap: anywhere; }
+    .menu-list { display: grid; gap: 10px; }
+    .close-btn { color: #444; font-size: 20px; width: 48px; height: 48px; border-radius: 999px; border: none; background: transparent; cursor: pointer; }
     .close-btn:active, .close-btn:hover { background: #eee; }
     /* tampilan rumus di dialog info (dipindah dari debit-pintu-sorong.html) */
     .eq-block { text-align: center; font-style: italic; font-size: 22px; margin: 6px 0 12px; font-family: 'Times New Roman', serif; line-height: 1.25; word-break: break-word; }
@@ -104,47 +135,50 @@
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <div class="wrap" id="wrap">
     <header class="appbar">
-      <button class="info-btn" id="infoBtn" aria-label="Informasi metode" title="Informasi metode" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle>
-          <circle cx="12" cy="8" r="1.3" fill="currentColor"></circle>
-          <path d="M12 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-        </svg>
-      </button>
-      <span id="appTitle">Kalkulator Debit</span>
-      <button class="info-btn" id="updateBtn" aria-label="Update tersedia" title="Update tersedia" hidden style="margin-left: auto;">
+      <a class="icon-btn" id="backBtn" href="./index.html" aria-label="Ke beranda" title="Ke beranda" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </a>
+      <div class="titles"><span id="appTitle">Kalkulator Debit</span><small id="appSub" hidden></small></div>
+      <button class="icon-btn" id="updateBtn" aria-label="Update tersedia" title="Update tersedia" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 4v6l4 2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path>
           <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"></circle>
         </svg>
       </button>
+      <button class="icon-btn" id="menuBtn" aria-label="Menu" title="Menu" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="12" cy="5" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="12" cy="19" r="2"></circle></g></svg>
+      </button>
     </header>
 
     <div id="menu" class="menu" hidden></div>
+    <div id="homeExtra" class="home-extra" hidden><button id="installBtn" class="action secondary" hidden>Pasang aplikasi</button></div>
 
     <section class="result" id="resultSection" aria-live="polite" hidden>
       <div class="result-main">
-        <div id="resultValue" class="result-value">0.00</div>
+        <div id="resultValue" class="result-value">----</div>
         <div id="resultUnit" class="result-unit"></div>
       </div>
     </section>
 
     <main class="form" id="form" hidden></main>
 
-    <div id="errorBox" class="error-box" role="alert" aria-live="assertive"></div>
-    <div id="warnBox" class="warn-box" role="status" aria-live="polite"></div>
-
+    <div id="notif" class="notif" role="status" aria-live="polite" hidden></div>
     <div class="actions" id="actions" hidden>
-      <button id="installBtn" class="action" hidden>Install App</button>
-      <button id="resetBtn" class="action secondary">Reset</button>
+      <button id="secondaryBtn" class="action secondary" type="button"></button>
+      <button id="primaryBtn" class="action" type="button"></button>
     </div>
 
-    <section class="notes" id="notes" hidden>
-      <strong>Keterangan:</strong>
-      <div id="noteLines"></div>
-    </section>
+    <dialog id="menuDialog" class="info-dialog" aria-labelledby="menuTitle">
+      <div class="dialog-card">
+        <div class="dialog-head">
+          <h2 id="menuTitle">Menu</h2>
+          <button id="closeMenuBtn" class="close-btn" aria-label="Tutup menu">✕</button>
+        </div>
+        <div id="menuBody" class="dialog-body menu-list"></div>
+      </div>
+    </dialog>
 
     <dialog id="infoDialog" class="info-dialog" aria-labelledby="infoTitle">
       <div class="dialog-card">
@@ -189,14 +223,14 @@
         return tpl.replace(/\{(\w+)(?::(\d+))?\}/g, function (_, id, dec) {
           var v = values[id];
           if (typeof v === 'string') return v;
-          return dec === undefined ? String(v) : round(v, parseInt(dec, 10));
+          return dec === undefined ? showNum(v) : showNum(round(v, parseInt(dec, 10)));
         });
       }
       function storageGet(key) {
         try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
       }
       function storageSet(key, obj) {
-        try { localStorage.setItem(key, JSON.stringify(obj)); } catch (e) { /* offline conveniences only */ }
+        try { localStorage.setItem(key, JSON.stringify(obj)); return true; } catch (e) { return false; }
       }
 
       function fetchYaml(path) {
@@ -208,9 +242,9 @@
 
       // ----- lokasi tersimpan + log pengukuran (localStorage, sepenuhnya offline)
       function getLocations() { return storageGet('kd-locations') || {}; }
-      function setLocations(o) { storageSet('kd-locations', o); }
+      function setLocations(o) { return storageSet('kd-locations', o); }
       function getLog() { return storageGet('kd-log') || []; }
-      function setLog(l) { storageSet('kd-log', l); }
+      function setLog(l) { return storageSet('kd-log', l); }
 
       // CSV untuk Excel Indonesia: pemisah kolom ";" dan desimal koma
       function csvNumber(v, dec) {
@@ -249,10 +283,146 @@
       }
       window.KD = { buildCsv: buildCsv }; // hook verifikasi (dipakai pengujian manual)
 
-      function showMenu(index) {
-        $('appTitle').textContent = 'Kalkulator Debit';
+      // ----- alat bantu tampilan
+      function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+      }
+      function button(cls, text, onClick) {
+        var b = el('button', cls, text);
+        b.type = 'button';
+        b.addEventListener('click', onClick);
+        return b;
+      }
+      function showNum(v) { return String(v).replace('.', ','); } // tampilan memakai desimal koma
+
+      // angka yang diketik: koma atau titik sebagai desimal, tanpa pemisah ribuan.
+      // hasil: teks bertitik ("0.61"), '' bila kosong, null bila bukan angka
+      function readNum(raw) {
+        raw = String(raw === undefined || raw === null ? '' : raw).trim();
+        if (raw === '') return '';
+        return /^-?(\d+([.,]\d*)?|[.,]\d+)$/.test(raw) ? raw.replace(',', '.') : null;
+      }
+      function numberInput(id, value) {
+        var input = el('input', 'field');
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.autocomplete = 'off';
+        input.enterKeyHint = 'next';
+        input.id = id;
+        input.value = value === undefined || value === null ? '' : showNum(value);
+        return input;
+      }
+      // Enter / "Berikutnya" pada keyboard ponsel: pindah ke isian berikutnya
+      function chainEnter(list) {
+        list.forEach(function (input, i) {
+          input.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (list[i + 1]) list[i + 1].focus(); else input.blur();
+          });
+        });
+      }
+      function row(v, input, hint) {
+        var label = el('label', 'row');
+        var text = el('span', 'label', v.label || v.id);
+        if (hint) text.appendChild(el('span', 'hint', hint));
+        label.appendChild(text);
+        label.appendChild(input);
+        label.appendChild(el('span', 'unit', v.unit || ''));
+        return label;
+      }
+      function labels(vars) { return vars.map(function (v) { return v.label || v.id; }).join(', '); }
+
+      function notify(text, kind, actionText, onAction) {
+        var box = $('notif');
+        box.hidden = false;
+        box.className = 'notif' + (kind ? ' ' + kind : '');
+        box.textContent = '';
+        box.appendChild(el('span', '', text));
+        if (actionText) box.appendChild(button('', actionText, onAction));
+      }
+      function setTitle(title, sub) {
+        $('appTitle').textContent = title;
+        $('appSub').textContent = sub || '';
+        $('appSub').hidden = !sub;
+        document.title = title;
+      }
+
+      // Layar tetap mengikuti ruang yang terlihat, jadi tombol bawah tidak tertutup keyboard
+      function useFixedLayout() {
+        var wrap = $('wrap'), vv = window.visualViewport;
+        wrap.classList.add('fixed');
+        $('backBtn').hidden = false;
+        function fit() {
+          if (vv && vv.scale > 1.01) return; // sedang diperbesar dengan dua jari
+          var h = vv ? vv.height : window.innerHeight;
+          wrap.style.height = h + 'px';
+          wrap.classList.toggle('compact', h < 480);
+          window.scrollTo(0, 0);
+          var active = document.activeElement;
+          if (active && active.classList.contains('field')) active.scrollIntoView({ block: 'nearest' });
+        }
+        (vv || window).addEventListener('resize', fit);
+        fit();
+      }
+
+      function openDialog(d) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+      function closeDialog(d) { if (d.close) d.close(); else d.removeAttribute('open'); }
+      function closeOnBackdrop(d) {
+        d.addEventListener('click', function (e) {
+          if (e.target === d) closeDialog(d);
+        });
+      }
+      closeOnBackdrop($('menuDialog'));
+      closeOnBackdrop($('infoDialog'));
+      $('closeMenuBtn').addEventListener('click', function () { closeDialog($('menuDialog')); });
+      $('closeDialogBtn').addEventListener('click', function () { closeDialog($('infoDialog')); });
+
+      function showInfo(method) {
+        var body = $('infoBody');
+        body.innerHTML = '';
+        body.appendChild(el('p', '', method.description || ''));
+        if (method.info_html) {
+          // hanya untuk berkas metode bawaan aplikasi (lihat DECISIONS.md 0011)
+          var extra = el('div');
+          extra.innerHTML = method.info_html;
+          body.appendChild(extra);
+        }
+        if (method.reference) {
+          var ref = el('p', '', 'Sumber: ');
+          // kutipan teks; bagian yang berupa URL dijadikan tautan
+          String(method.reference).split(/(https:\/\/\S+)/).forEach(function (part) {
+            if (/^https:\/\//.test(part)) {
+              var a = el('a', '', part);
+              a.href = part;
+              a.target = '_blank';
+              a.rel = 'noopener';
+              ref.appendChild(a);
+            } else ref.appendChild(document.createTextNode(part));
+          });
+          body.appendChild(ref);
+        }
+        openDialog($('infoDialog'));
+      }
+
+      function lastEntry(match) {
+        var log = getLog();
+        for (var i = log.length - 1; i >= 0; i--) if (match(log[i])) return log[i];
+        return null;
+      }
+      function when(iso) {
+        return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      }
+
+      // ----- beranda: lokasi, hitung cepat, data
+      function showHome(index) {
+        setTitle('Kalkulator Debit');
         var menu = $('menu');
         menu.hidden = false;
+        $('homeExtra').hidden = false;
 
         function methodName(id) {
           var m = index.methods.filter(function (x) { return x.id === id; })[0];
@@ -260,293 +430,380 @@
         }
 
         var locs = getLocations();
-        var names = Object.keys(locs).sort();
-        if (names.length) {
-          var lh = document.createElement('div');
-          lh.className = 'menu-head';
-          lh.textContent = 'Lokasi tersimpan';
-          menu.appendChild(lh);
-          names.forEach(function (name) {
-            var row = document.createElement('div');
-            row.className = 'menu-row';
-            var a = document.createElement('a');
-            a.href = '?m=' + encodeURIComponent(locs[name].method) + '&loc=' + encodeURIComponent(name);
-            a.textContent = name + ' — ' + methodName(locs[name].method);
-            var del = document.createElement('button');
-            del.className = 'del-btn';
-            del.textContent = '✕';
-            del.setAttribute('aria-label', 'Hapus lokasi ' + name);
-            del.addEventListener('click', function () {
-              if (!confirm('Hapus lokasi "' + name + '"?')) return;
-              var cur = getLocations();
-              delete cur[name];
-              setLocations(cur);
-              location.reload();
-            });
-            row.appendChild(a); row.appendChild(del);
-            menu.appendChild(row);
-          });
-        }
+        var names = Object.keys(locs).sort(function (a, b) { return a.localeCompare(b, 'id', { numeric: true }); });
+        menu.appendChild(el('div', 'menu-head', 'Lokasi'));
+        if (!names.length) menu.appendChild(el('div', 'empty', 'Belum ada lokasi. Simpan dimensi bangunan sekali, lalu di lapangan cukup isi bacaan.'));
+        names.forEach(function (name) {
+          var a = el('a', 'card', name);
+          a.href = '?m=' + encodeURIComponent(locs[name].method) + '&loc=' + encodeURIComponent(name);
+          var last = lastEntry(function (e) { return e.loc === name; });
+          a.appendChild(el('small', '', methodName(locs[name].method)));
+          a.appendChild(el('small', '', last ? showNum(round(last.ls, 2)) + ' l/s · ' + when(last.t) : 'Belum ada pengukuran'));
+          menu.appendChild(a);
+        });
+        var add = el('a', 'action', 'Tambah lokasi');
+        add.href = '?new=1';
+        menu.appendChild(add);
 
-        var kh = document.createElement('div');
-        kh.className = 'menu-head';
-        kh.textContent = 'Kalkulator';
-        menu.appendChild(kh);
+        menu.appendChild(el('div', 'menu-head', 'Hitung cepat tanpa lokasi'));
         index.methods.forEach(function (m) {
-          var a = document.createElement('a');
+          var a = el('a', 'card', m.name);
           a.href = '?m=' + encodeURIComponent(m.id);
-          a.textContent = m.name;
           menu.appendChild(a);
         });
 
+        menu.appendChild(el('div', 'menu-head', 'Data pengukuran'));
         var log = getLog();
-        if (log.length) {
-          var gh = document.createElement('div');
-          gh.className = 'menu-head';
-          gh.textContent = 'Log pengukuran';
-          menu.appendChild(gh);
-          var bar = document.createElement('div');
-          bar.className = 'menu-actions';
-          var dl = document.createElement('button');
-          dl.className = 'action';
-          dl.textContent = 'Unduh CSV (' + log.length + ' catatan)';
-          dl.addEventListener('click', downloadCsv);
-          var clr = document.createElement('button');
-          clr.className = 'action secondary';
-          clr.textContent = 'Hapus log';
-          clr.addEventListener('click', function () {
-            if (!confirm('Hapus seluruh ' + log.length + ' catatan pengukuran? Unduh CSV dulu bila masih diperlukan.')) return;
-            setLog([]);
-            location.reload();
-          });
-          bar.appendChild(dl); bar.appendChild(clr);
-          menu.appendChild(bar);
+        if (!log.length) {
+          menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
+          return;
         }
-
-        $('actions').hidden = false;   // tombol Install App tetap tersedia di halaman daftar
-        $('resetBtn').hidden = true;
+        menu.appendChild(button('action secondary', 'Unduh CSV (' + log.length + ' catatan)', downloadCsv));
+        menu.appendChild(button('action danger', 'Hapus semua catatan', function () {
+          if (!confirm('Hapus seluruh ' + log.length + ' catatan pengukuran? Unduh CSV dulu bila masih diperlukan.')) return;
+          setLog([]);
+          location.reload();
+        }));
       }
 
+      // ----- layar ukur
       function showCalculator(method) {
-        var vars = (method.variables && method.variables.dynamic || [])
-          .concat(method.variables && method.variables.static || []);
-        var staticIds = (method.variables && method.variables.static || []).map(function (v) { return v.id; });
-        var storageKey = 'kd-static-' + method.id;
+        var dynamicVars = (method.variables && method.variables.dynamic) || [];
+        var staticVars = (method.variables && method.variables.static) || [];
+        var staticKey = 'kd-static-' + method.id;
 
-        // lokasi aktif (?loc=): nilai statis diambil dari & disimpan ke lokasi itu
+        // ?loc=: dimensi diambil dari lokasi itu dan hanya bisa diubah lewat menu
         var locName = new URLSearchParams(location.search).get('loc');
-        var allLocs = getLocations();
-        if (locName && (!allLocs[locName] || allLocs[locName].method !== method.id)) locName = null;
-        var savedStatic = locName ? (allLocs[locName].values || {}) : (storageGet(storageKey) || {});
-        var inputs = {};
-        var lastResult = null;
+        var locs = getLocations();
+        if (locName && (!locs[locName] || locs[locName].method !== method.id)) locName = null;
+        var savedStatic = locName ? (locs[locName].values || {}) : (storageGet(staticKey) || {});
 
-        $('appTitle').textContent = method.name;
-        document.title = method.name;
-        $('resultSection').hidden = false;
-        $('form').hidden = false;
-        $('actions').hidden = false;
-        $('notes').hidden = false;
-        $('infoBtn').hidden = false;
+        setTitle(locName || method.name, locName ? method.name : 'Hitung cepat');
+        useFixedLayout();
+        ['resultSection', 'form', 'actions', 'menuBtn'].forEach(function (id) { $(id).hidden = false; });
 
         var display = method.display || {};
         var main = display.main || { value: 'Q', decimals: 4, unit: 'm³/s' };
         $('resultUnit').textContent = main.unit || '';
 
-        function buildRow(v) {
-          var label = document.createElement('label');
-          label.className = 'row';
-          var span = document.createElement('span');
-          span.className = 'label';
-          span.textContent = v.label || v.id;
-          var input = document.createElement('input');
-          input.className = 'field';
-          input.type = 'number';
-          input.step = 'any';
-          input.id = 'var-' + v.id;
-          var initial = staticIds.indexOf(v.id) !== -1 && savedStatic[v.id] !== undefined
-            ? savedStatic[v.id]
-            : (v.default !== undefined ? v.default : 0);
-          input.value = initial;
-          var unit = document.createElement('span');
-          unit.className = 'unit';
-          unit.textContent = v.unit || '';
-          label.appendChild(span); label.appendChild(input); label.appendChild(unit);
-          inputs[v.id] = input;
-          input.addEventListener('input', recalc);
-          return label;
-        }
-
         var form = $('form');
-        (method.variables.dynamic || []).forEach(function (v) { form.appendChild(buildRow(v)); });
-        if (staticIds.length) {
-          var sec = document.createElement('div');
-          sec.className = 'section-label';
-          sec.textContent = locName
-            ? 'Dimensi / lokasi — ' + locName + ' (tersimpan otomatis)'
-            : 'Dimensi / lokasi (tersimpan otomatis)';
-          form.appendChild(sec);
-          (method.variables.static || []).forEach(function (v) { form.appendChild(buildRow(v)); });
-
-          var saveLocBtn = document.createElement('button');
-          saveLocBtn.className = 'action secondary';
-          saveLocBtn.type = 'button';
-          saveLocBtn.textContent = locName ? 'Simpan sebagai lokasi lain…' : 'Simpan sebagai lokasi…';
-          saveLocBtn.addEventListener('click', function () {
-            var name = prompt('Nama lokasi (contoh: BMK1):', '');
-            if (!name) return;
-            name = name.trim();
-            if (!name) return;
-            var cur = getLocations();
-            if (cur[name] && !confirm('Lokasi "' + name + '" sudah ada. Timpa?')) return;
-            var values = {};
-            staticIds.forEach(function (id) { values[id] = inputs[id].value; });
-            cur[name] = { method: method.id, values: values };
-            setLocations(cur);
-            locName = name;
-            sec.textContent = 'Dimensi / lokasi — ' + locName + ' (tersimpan otomatis)';
-            saveLocBtn.textContent = 'Simpan sebagai lokasi lain…';
-            history.replaceState(null, '', '?m=' + encodeURIComponent(method.id) + '&loc=' + encodeURIComponent(locName));
+        var inputs = {};
+        var previous = lastEntry(function (e) { return e.m === method.id && e.loc === locName; });
+        dynamicVars.forEach(function (v) {
+          var input = inputs[v.id] = numberInput('var-' + v.id, '');
+          var old = previous && previous.in[v.id];
+          form.appendChild(row(v, input, old !== undefined && old !== null && old !== '' ? 'terakhir ' + showNum(old) : ''));
+        });
+        if (staticVars.length) {
+          form.appendChild(el('div', 'section-label', locName ? 'Dimensi lokasi (ubah lewat menu ⋮)' : 'Dimensi'));
+          staticVars.forEach(function (v) {
+            if (locName) {
+              var value = savedStatic[v.id];
+              var line = el('div', 'static-row');
+              line.appendChild(el('span', '', v.label || v.id));
+              line.appendChild(el('b', '', (value === undefined || value === '' ? '–' : showNum(value)) + (v.unit ? ' ' + v.unit : '')));
+              form.appendChild(line);
+            } else {
+              inputs[v.id] = numberInput('var-' + v.id, savedStatic[v.id] !== undefined ? savedStatic[v.id] : v.default);
+              form.appendChild(row(v, inputs[v.id]));
+            }
           });
-          form.appendChild(saveLocBtn);
+        }
+        chainEnter(Object.keys(inputs).map(function (id) { return inputs[id]; }));
+        var notes = el('div', 'notes');
+        notes.appendChild(el('strong', '', 'Keterangan:'));
+        var noteLines = notes.appendChild(el('div'));
+        form.appendChild(notes);
+
+        // bacaan yang belum dicatat bertahan bila aplikasi tertutup (paling lama 30 menit)
+        var draftKey = method.id + '|' + (locName || '');
+        var draft = storageGet('kd-draft');
+        if (draft && draft.k === draftKey && Date.now() - draft.t < 30 * 60 * 1000) {
+          dynamicVars.forEach(function (v) { inputs[v.id].value = draft.v[v.id] || ''; });
+        }
+        function saveDraft() {
+          var v = {};
+          dynamicVars.forEach(function (d) { v[d.id] = inputs[d.id].value; });
+          storageSet('kd-draft', { k: draftKey, t: Date.now(), v: v });
         }
 
-        function setBox(id, text) {
-          var box = $(id);
-          box.style.display = text ? 'block' : 'none';
-          box.textContent = text || '';
-        }
-
+        var current = null;  // { res, values } bila hasil sah
+        var message = null;  // { text, kind } sesuai keadaan isian
         function recalc() {
-          var values = {};
-          Object.keys(inputs).forEach(function (id) { values[id] = inputs[id].value; });
-
-          var saved = {};
-          staticIds.forEach(function (id) { saved[id] = values[id]; });
-          if (locName) {
-            var cur = getLocations();
-            if (cur[locName]) { cur[locName].values = saved; setLocations(cur); }
-          } else {
-            storageSet(storageKey, saved);
+          var values = {}, bad = [], missing = [], res = null;
+          dynamicVars.concat(staticVars).forEach(function (v) {
+            var input = inputs[v.id];
+            var n = readNum(input ? input.value : savedStatic[v.id]);
+            if (input) input.classList.toggle('invalid', n === null);
+            if (n === null) bad.push(v); else if (n === '') missing.push(v); else values[v.id] = n;
+          });
+          if (!locName) {
+            var keep = {};
+            staticVars.forEach(function (v) { keep[v.id] = inputs[v.id].value; });
+            storageSet(staticKey, keep);
           }
 
-          Object.keys(inputs).forEach(function (id) { inputs[id].classList.remove('invalid'); });
+          current = null;
+          if (bad.length) message = { text: 'Bukan angka yang benar: ' + labels(bad) + '. Contoh: 12,5', kind: 'error' };
+          else if (missing.length) message = { text: 'Isi: ' + labels(missing), kind: '' };
+          else {
+            res = MethodEngine.run(method, values);
+            if (!res.ok) {
+              (res.invalid || []).forEach(function (id) { if (inputs[id]) inputs[id].classList.add('invalid'); });
+              message = { text: res.message, kind: 'error' };
+            } else {
+              current = { res: res, values: values };
+              message = res.warnings.length
+                ? { text: res.warnings.join('\n'), kind: 'warn' }
+                : { text: typeof res.flowType === 'string' ? res.flowType : 'Siap dicatat', kind: '' };
+            }
+          }
+          notify(message.text, message.kind);
+          $('resultValue').textContent = current ? showNum(round(res[main.value], main.decimals !== undefined ? main.decimals : 2)) : '----';
+          noteLines.textContent = '';
+          notes.hidden = !current;
+          if (current) (display.lines || []).forEach(function (tpl) { noteLines.appendChild(el('div', '', renderTemplate(tpl, res))); });
+        }
 
-          var res = MethodEngine.run(method, values);
-          lastResult = res;
-          if (!res.ok) {
-            (res.invalid || []).forEach(function (id) { if (inputs[id]) inputs[id].classList.add('invalid'); });
-            setBox('errorBox', res.message);
-            setBox('warnBox', null);
-            $('resultValue').textContent = '----';
-            $('noteLines').innerHTML = '';
-            var m = document.createElement('div');
-            m.textContent = 'Masukkan nilai yang valid';
-            $('noteLines').appendChild(m);
+        // Reset: hanya bacaan; bisa diurungkan selama 5 detik
+        var undo = null, undoTimer;
+        function endUndo() {
+          undo = null;
+          clearTimeout(undoTimer);
+          $('secondaryBtn').textContent = 'Reset';
+        }
+        endUndo();
+        $('secondaryBtn').addEventListener('click', function () {
+          if (undo) {
+            var back = undo;
+            endUndo();
+            dynamicVars.forEach(function (v) { inputs[v.id].value = back[v.id]; });
+            saveDraft();
+            recalc();
             return;
           }
-          setBox('errorBox', null);
-          setBox('warnBox', res.warnings && res.warnings.length ? res.warnings.join('\n') : null);
-          $('resultValue').textContent = round(res[main.value], main.decimals !== undefined ? main.decimals : 2);
-          var lines = display.lines || [];
-          var holder = $('noteLines');
-          holder.innerHTML = '';
-          lines.forEach(function (tpl, i) {
-            var div = document.createElement('div');
-            if (i === lines.length - 1 && lines.length > 1) div.className = 'status';
-            div.textContent = renderTemplate(tpl, res);
-            holder.appendChild(div);
-          });
-        }
-
-        $('resetBtn').addEventListener('click', function () {
-          // hanya bacaan; dimensi/lokasi tersimpan tidak boleh ikut terhapus
-          (method.variables.dynamic || []).forEach(function (v) { inputs[v.id].value = v.default !== undefined ? v.default : 0; });
+          var before = {}, any = false;
+          dynamicVars.forEach(function (v) { before[v.id] = inputs[v.id].value; any = any || before[v.id] !== ''; });
+          if (!any) return;
+          dynamicVars.forEach(function (v) { inputs[v.id].value = ''; });
+          saveDraft();
           recalc();
+          undo = before;
+          $('secondaryBtn').textContent = 'Urungkan';
+          undoTimer = setTimeout(endUndo, 5000);
         });
 
-        // Catat: tambahkan pengukuran saat ini ke log (localStorage)
-        var recordBtn = document.createElement('button');
-        recordBtn.className = 'action';
-        recordBtn.textContent = 'Catat';
-        recordBtn.addEventListener('click', function () {
-          function flash(text) {
-            recordBtn.textContent = text;
-            setTimeout(function () { recordBtn.textContent = 'Catat'; }, 1500);
+        // Catat: simpan ke log; ketukan ganda dengan isian sama tidak dicatat dua kali
+        var recorded = null;
+        function cancelRecord() {
+          var t = recorded.t;
+          if (!setLog(getLog().filter(function (e) { return e.t !== t; }))) return notify('Catatan gagal dibatalkan. Coba lagi.', 'error');
+          recorded = null;
+          notify('Catatan dibatalkan.', '');
+        }
+        $('primaryBtn').textContent = 'Catat';
+        $('primaryBtn').addEventListener('click', function () {
+          if (!current) return notify(message.text, 'error');
+          var sig = JSON.stringify(current.values);
+          if (recorded && recorded.sig === sig && Date.now() - recorded.at < 60000) {
+            return notify('Bacaan ini sudah tercatat.', 'warn', 'Batalkan', cancelRecord);
           }
-          if (!lastResult || !lastResult.ok) { flash('Input belum valid'); return; }
-          var entry = { t: new Date().toISOString(), loc: locName || null, m: method.id, in: {}, Q: lastResult.Q, ls: lastResult.litersPerSecond, warn: lastResult.warnings || [] };
-          Object.keys(inputs).forEach(function (id) { entry.in[id] = inputs[id].value; });
+          var res = current.res;
+          var entry = { t: new Date().toISOString(), loc: locName, m: method.id, in: current.values, Q: res.Q, ls: res.litersPerSecond, warn: res.warnings };
           var log = getLog();
           log.push(entry);
-          setLog(log);
-          flash('Tercatat ✓ (' + log.length + ')');
+          if (!setLog(log)) return notify('GAGAL dicatat: penyimpanan ponsel penuh. Unduh CSV di beranda, lalu hapus catatan lama.', 'error');
+          recorded = { sig: sig, at: Date.now(), t: entry.t };
+          storageSet('kd-draft', null);
+          notify('Tercatat' + (locName ? ' di ' + locName : '') + ': ' + showNum(round(entry.ls, 2)) + ' l/s', 'ok', 'Batalkan', cancelRecord);
         });
-        $('actions').insertBefore(recordBtn, $('resetBtn'));
 
-        // dialog info: deskripsi + tautan referensi
-        var infoDialog = $('infoDialog');
-        var supportsDialog = typeof infoDialog.showModal === 'function';
-        $('infoBtn').addEventListener('click', function () {
-          var body = $('infoBody');
-          body.innerHTML = '';
-          var d = document.createElement('p');
-          d.textContent = method.description || '';
-          body.appendChild(d);
-          if (method.info_html) {
-            // hanya untuk berkas metode bawaan aplikasi (lihat DECISIONS.md 0011)
-            var extra = document.createElement('div');
-            extra.innerHTML = method.info_html;
-            body.appendChild(extra);
-          }
-          if (method.reference) {
-            var ref = document.createElement('p');
-            ref.appendChild(document.createTextNode('Sumber: '));
-            // kutipan teks; bagian yang berupa URL dijadikan tautan
-            String(method.reference).split(/(https:\/\/\S+)/).forEach(function (part) {
-              if (/^https:\/\//.test(part)) {
-                var a = document.createElement('a');
-                a.href = part;
-                a.textContent = part;
-                a.target = '_blank';
-                a.rel = 'noopener';
-                ref.appendChild(a);
-              } else ref.appendChild(document.createTextNode(part));
-            });
-            body.appendChild(ref);
-          }
-          if (supportsDialog) infoDialog.showModal(); else infoDialog.setAttribute('open', '');
+        Object.keys(inputs).forEach(function (id) {
+          inputs[id].addEventListener('input', function () {
+            if (undo) endUndo();
+            saveDraft();
+            recalc();
+          });
         });
-        $('closeDialogBtn').addEventListener('click', function () {
-          if (supportsDialog) infoDialog.close(); else infoDialog.removeAttribute('open');
-        });
-        infoDialog.addEventListener('click', function (e) {
-          var rect = infoDialog.getBoundingClientRect();
-          var inside = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
-          if (!inside) { if (supportsDialog) infoDialog.close(); else infoDialog.removeAttribute('open'); }
-        });
+
+        // menu sesuai layar: lokasi ini / hitung cepat
+        $('menuTitle').textContent = locName || method.name;
+        if (locName) {
+          $('menuBody').appendChild(button('action secondary', 'Ubah lokasi ini', function () {
+            location.href = '?edit=' + encodeURIComponent(locName);
+          }));
+        } else if (staticVars.length) {
+          $('menuBody').appendChild(button('action secondary', 'Simpan sebagai lokasi', function () {
+            location.href = '?new=1&from=' + encodeURIComponent(method.id);
+          }));
+        }
+        $('menuBody').appendChild(button('action secondary', 'Informasi metode', function () {
+          closeDialog($('menuDialog'));
+          showInfo(method);
+        }));
+        $('menuBtn').addEventListener('click', function () { openDialog($('menuDialog')); });
 
         recalc();
       }
 
+      // ----- tambah / ubah lokasi
+      function showLocationForm(index, params) {
+        var editName = params.get('edit');
+        var existing = editName ? getLocations()[editName] : null;
+        if (editName && !existing) throw new Error('Lokasi "' + editName + '" tidak ditemukan.');
+        var from = params.get('from'); // dari hitung cepat: dimensi yang sudah diisi ikut dibawa
+
+        setTitle(existing ? 'Ubah lokasi' : 'Tambah lokasi', existing ? editName : '');
+        useFixedLayout();
+        $('form').hidden = false;
+        $('actions').hidden = false;
+
+        var form = $('form');
+        var nameInput = el('input', 'field wide');
+        nameInput.type = 'text';
+        nameInput.id = 'loc-name';
+        nameInput.autocomplete = 'off';
+        nameInput.placeholder = 'BMK1';
+        nameInput.value = editName || '';
+        var nameLabel = el('label', '');
+        nameLabel.appendChild(el('span', 'label', 'Nama lokasi'));
+        nameLabel.appendChild(nameInput);
+        form.appendChild(nameLabel);
+
+        var select = el('select', 'field wide');
+        select.id = 'loc-method';
+        index.methods.forEach(function (m) {
+          var o = el('option', '', m.name);
+          o.value = m.id;
+          select.appendChild(o);
+        });
+        select.value = existing ? existing.method : (from || index.methods[0].id);
+        select.disabled = !!existing;
+        var methodLabel = el('label', '');
+        methodLabel.appendChild(el('span', 'label', 'Metode'));
+        methodLabel.appendChild(select);
+        form.appendChild(methodLabel);
+
+        form.appendChild(el('div', 'section-label', 'Dimensi'));
+        var fields = el('div', 'form');
+        fields.style.padding = '0';
+        fields.style.overflow = 'visible';
+        form.appendChild(fields);
+
+        var method = null, inputs = {};
+        function loadFields() {
+          method = null;
+          fields.textContent = '';
+          var id = select.value;
+          var file = index.methods.filter(function (m) { return m.id === id; })[0].file;
+          return fetchYaml('./methods/' + file).then(function (m) {
+            if (select.value !== id) return; // pilihan sudah berganti
+            method = m;
+            inputs = {};
+            var start = existing ? existing.values || {} : (from === id ? storageGet('kd-static-' + id) || {} : {});
+            m.variables.static.forEach(function (v) {
+              inputs[v.id] = numberInput('loc-' + v.id, start[v.id] !== undefined ? start[v.id] : v.default);
+              fields.appendChild(row(v, inputs[v.id]));
+            });
+            chainEnter(m.variables.static.map(function (v) { return inputs[v.id]; }));
+          }).catch(function (e) { notify('Gagal memuat metode: ' + e.message, 'error'); });
+        }
+        select.addEventListener('change', loadFields);
+        loadFields();
+
+        // tanda salah hilang begitu isian diperbaiki
+        form.addEventListener('input', function (e) {
+          e.target.classList.remove('invalid');
+          $('notif').hidden = true;
+        });
+
+        // syarat yang hanya menyangkut dimensi sudah bisa diperiksa sebelum disimpan
+        function staticProblem(values) {
+          var ids = Object.keys(values), env = Object.create(null);
+          Object.keys(method.constants || {}).forEach(function (k) { env[k] = method.constants[k]; });
+          method.variables.static.forEach(function (v) { env[v.id] = parseFloat(values[v.id]) / (v.divide || 1); });
+          var steps = method.compute || [];
+          for (var i = 0; i < steps.length; i++) {
+            var s = steps[i];
+            if (!s.check || s.level === 'warning' || !(s.invalid || []).every(function (id) { return ids.indexOf(id) !== -1; })) continue;
+            try { if (Formula.run(s.check, env) === 0) return s; } catch (e) { /* butuh nilai bacaan: diperiksa saat mengukur */ }
+          }
+          return null;
+        }
+
+        $('secondaryBtn').textContent = 'Batal';
+        $('secondaryBtn').addEventListener('click', function () {
+          if (history.length > 1) history.back(); else location.href = './index.html';
+        });
+
+        $('primaryBtn').textContent = 'Simpan';
+        $('primaryBtn').addEventListener('click', function () {
+          if (!method) return;
+          var name = nameInput.value.trim();
+          var locs = getLocations();
+          nameInput.classList.toggle('invalid', !name);
+          if (!name) return notify('Isi nama lokasi.', 'error');
+          if (name !== editName && Object.prototype.hasOwnProperty.call(locs, name)) {
+            nameInput.classList.add('invalid');
+            return notify('Nama "' + name + '" sudah dipakai lokasi lain.', 'error');
+          }
+          var values = {}, wrong = [];
+          method.variables.static.forEach(function (v) {
+            var n = readNum(inputs[v.id].value);
+            inputs[v.id].classList.toggle('invalid', !n);
+            if (!n) wrong.push(v); else values[v.id] = n;
+          });
+          if (wrong.length) return notify('Isi dengan angka: ' + labels(wrong), 'error');
+          var problem = staticProblem(values);
+          if (problem) {
+            problem.invalid.forEach(function (id) { inputs[id].classList.add('invalid'); });
+            return notify(problem.message, 'error');
+          }
+
+          if (existing && name !== editName) delete locs[editName];
+          locs[name] = { method: method.id, values: values };
+          if (!setLocations(locs)) return notify('GAGAL disimpan: penyimpanan ponsel penuh.', 'error');
+          if (existing && name !== editName) {
+            // ganti nama: riwayat pengukuran ikut ke nama baru
+            var log = getLog();
+            log.forEach(function (e) { if (e.loc === editName) e.loc = name; });
+            setLog(log);
+          }
+          location.replace('?m=' + encodeURIComponent(method.id) + '&loc=' + encodeURIComponent(name));
+        });
+
+        if (existing) {
+          form.appendChild(button('action danger', 'Hapus lokasi ini', function () {
+            if (!confirm('Hapus lokasi "' + editName + '"? Catatan pengukurannya tidak ikut terhapus.')) return;
+            var locs = getLocations();
+            delete locs[editName];
+            if (!setLocations(locs)) return notify('Lokasi gagal dihapus.', 'error');
+            location.replace('./index.html');
+          }));
+        }
+      }
+
       var params = new URLSearchParams(location.search);
-      var id = params.get('m');
       fetchYaml('./methods/index.yaml').then(function (index) {
-        if (!id) return showMenu(index);
+        if (params.get('edit') || params.get('new')) return showLocationForm(index, params);
+        var id = params.get('m');
+        if (!id) return showHome(index);
         var entry = index.methods.filter(function (m) { return m.id === id; })[0];
         if (!entry) throw new Error('Metode "' + id + '" tidak ditemukan.');
         return fetchYaml('./methods/' + entry.file).then(showCalculator);
       }).catch(function (e) {
-        var box = $('errorBox');
-        box.style.display = 'block';
-        box.textContent = 'Gagal memuat metode: ' + e.message;
+        $('backBtn').hidden = false;
+        notify('Gagal memuat: ' + e.message, 'error');
       });
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v2.6',
+        version: 'v3.0',
         notes: [
-          'Perbaikan: sumber rumus pada dialog informasi kini tampil dengan benar'
+          'Layar ukur baru: hasil, pesan, dan tombol selalu terlihat',
+          'Isian mulai kosong; bacaan terakhir tampil sebagai petunjuk',
+          'Dimensi lokasi terkunci saat mengukur, diubah lewat menu',
+          'Catat dan Reset dapat dibatalkan'
         ]
       };
 
