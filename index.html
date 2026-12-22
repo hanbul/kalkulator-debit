@@ -1655,7 +1655,7 @@
             vars.forEach(function (v) {
               if (v === zeros[0]) {
                 fields.appendChild(el('div', 'section-label', 'Koreksi peilschaal'));
-                fields.appendChild(el('div', 'empty', 'Titik nol: angka yang terbaca saat tinggi air sebenarnya 0. Kemiringan: m dari lereng 1 : m (1 tegak, m mendatar); isi 0 bila peilschaal tegak.'));
+                fields.appendChild(el('div', 'empty', 'Titik nol: angka yang terbaca saat tinggi air sebenarnya 0. Kemiringan: perbandingan tegak : mendatar, tanpa satuan. Contoh lereng 1 : 1,5, isi 1,5. Isi 0 bila peilschaal tegak.'));
               }
               if (v === KDFiles.rangeVars[0]) {
                 fields.appendChild(el('div', 'section-label', 'Batas wajar bacaan tinggi air'));
@@ -1763,8 +1763,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.23',
+        version: 'v3.24',
         notes: [
+          'Isian kemiringan peilschaal lebih jelas: perbandingan 1 : angka, tanpa satuan',
           'Urutan lokasi bisa dibalik: ketuk lagi pilihan urutan yang sedang dipakai',
           'Menu ⋮ di samping kotak cari: tambah lokasi, urutkan menurut nama atau waktu pengisian, sematkan. Hitung cepat juga punya kotak cari',
           'Grafik debit: judul sumbu "Debit (l/s)"',

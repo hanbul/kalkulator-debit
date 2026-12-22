@@ -24,9 +24,9 @@
   // miring: m dari lereng 1 : m (1 tegak, m mendatar), 0 = peilschaal tegak
   var GAUGE = [
     { id: 'h1_nol', label: 'Titik nol peilschaal hulu', unit: 'cm', default: '0' },
-    { id: 'h1_miring', label: 'Kemiringan peilschaal hulu (m)', unit: '', default: '0' },
+    { id: 'h1_miring', label: 'Kemiringan peilschaal hulu, 1 :', unit: '', default: '0' },
     { id: 'h2_nol', label: 'Titik nol peilschaal hilir', unit: 'cm', default: '0' },
-    { id: 'h2_miring', label: 'Kemiringan peilschaal hilir (m)', unit: '', default: '0' }
+    { id: 'h2_miring', label: 'Kemiringan peilschaal hilir, 1 :', unit: '', default: '0' }
   ];
   // hanya untuk h1/h2 yang dibaca; metode dengan h0 sudah punya koreksi sendiri di rumusnya
   function gaugeVars(method) {
