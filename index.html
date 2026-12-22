@@ -27,7 +27,7 @@
 
     /* layar ukur & formulir lokasi: atas dan bawah tetap, hanya .form yang bergulir */
     .wrap.fixed { height: 100vh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-    .wrap.fixed .form { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+    .wrap.fixed > .form { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
     .appbar {
       flex: 0 0 auto; background: var(--accent); color: var(--white);
@@ -61,6 +61,9 @@
     .field:focus { outline: 3px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
     .field.invalid { border-color: #c62828; background: #fdecee; }
     .field.wide { font-size: 18px; }
+    /* Safari iPhone: tanpa ini isian tanggal melebar keluar layar */
+    input[type="date"], input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
+    input::-webkit-date-and-time-value { text-align: left; }
     .unit { font-size: 17px; }
     .section-label { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
     .static-row { display: flex; justify-content: space-between; gap: 16px; font-size: 16px; line-height: 1.3; }
@@ -176,7 +179,7 @@
     </header>
 
     <div id="menu" class="menu" hidden></div>
-    <div id="homeExtra" class="home-extra" hidden><button id="installBtn" class="action secondary" hidden>Pasang aplikasi</button></div>
+    <div id="homeExtra" class="home-extra" hidden><button id="installBtn" class="action secondary" hidden>Pasang aplikasi</button><p id="appVersion" class="empty"></p></div>
 
     <section class="result" id="resultSection" aria-live="polite" hidden>
       <div class="result-main">
@@ -1130,7 +1133,6 @@
         form.appendChild(el('div', 'section-label', 'Dimensi'));
         var fields = el('div', 'form');
         fields.style.padding = '0';
-        fields.style.overflow = 'visible';
         form.appendChild(fields);
 
         var method = null, inputs = {};
@@ -1227,14 +1229,14 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.6',
+        version: 'v3.7',
         notes: [
-          'Data disimpan di penyimpanan yang lebih aman dan lebih besar; data lama ikut dipindah',
-          'Lihat catatan: tabel semua pengukuran, disaring menurut cara pengukuran dan bangunan; tekan lama untuk detail, ubah, atau hapus',
-          'Unduh Excel dengan angka dan tanggal asli; CSV memakai format baru (desimal titik)',
-          'Cadangan lengkap (.zip) yang bisa dipulihkan di ponsel lain, dan CSV lokasi untuk diisi di Excel'
+          'Perbaikan tampilan di iPhone: tombol Hapus lokasi tidak lagi menutupi isian, isian tanggal pas di layar',
+          'Ikon update tetap muncul setelah pindah layar; nomor versi tampil di beranda'
         ]
       };
+
+      $('appVersion').textContent = 'Versi ' + CHANGELOG.version.slice(1);
 
       var deferredPrompt;
       var installBtn = $('installBtn');
@@ -1261,6 +1263,8 @@
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
           navigator.serviceWorker.register('./service-worker.js').then(function (reg) {
+            // sudah terunduh di layar sebelumnya, tinggal dipasang
+            if (reg.waiting && navigator.serviceWorker.controller) updateBtn.hidden = false;
             reg.addEventListener('updatefound', function () {
               var newWorker = reg.installing;
               newWorker.addEventListener('statechange', function () {
