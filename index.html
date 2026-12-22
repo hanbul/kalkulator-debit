@@ -105,6 +105,7 @@
     .card { display: block; background: var(--white); border-radius: 10px; padding: 14px 16px; min-height: 52px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; font-size: 18px; }
     .card small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
     .empty { color: var(--muted); font-size: 15px; line-height: 1.4; }
+    .card .warn-text { color: #6b4700; }
     .home-extra { padding: 0 16px 24px; }
 
     .info-dialog { border: none; padding: 0; background: transparent; max-width: min(94vw, 420px); width: 100%; }
@@ -463,13 +464,85 @@
           menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
           return;
         }
-        menu.appendChild(button('action secondary', 'Unduh CSV (' + total + ' catatan)', downloadCsv));
+        var view = el('a', 'action secondary', 'Lihat catatan (' + total + ')');
+        view.href = '?log=1';
+        menu.appendChild(view);
+        menu.appendChild(button('action secondary', 'Unduh CSV', downloadCsv));
         menu.appendChild(button('action danger', 'Hapus semua catatan', function () {
           if (!confirm('Hapus seluruh ' + total + ' catatan pengukuran? Unduh CSV dulu bila masih diperlukan.')) return;
           KDStore.clearMeasurements().then(function () { location.reload(); }, function (e) {
             alert('Catatan gagal dihapus: ' + saveError(e) + '.');
           });
         }));
+      }
+
+      // ----- catatan pengukuran, terbaru di atas
+      function loadMethods(index) {
+        return Promise.all(index.methods.map(function (m) { return fetchYaml('./methods/' + m.file); })).then(function (list) {
+          var o = Object.create(null);
+          list.forEach(function (m) { o[m.id] = m; });
+          return o;
+        });
+      }
+      function methodVars(method) {
+        return method ? method.variables.dynamic.concat(method.variables.static) : [];
+      }
+      // "h1 = 100 cm, h2 = 40 cm, cc = 0,61"
+      function valuesText(method, values) {
+        var units = {};
+        methodVars(method).forEach(function (v) { units[v.id] = v.unit; });
+        return Object.keys(values).map(function (id) {
+          return id + ' = ' + showNum(values[id]) + (units[id] ? ' ' + units[id] : '');
+        }).join(', ');
+      }
+      function showLog(index) {
+        return Promise.all([loadMethods(index), KDStore.measurements()]).then(function (d) {
+          var methods = d[0], rows = d[1].reverse(), PAGE = 50;
+          setTitle('Catatan pengukuran', rows.length + ' catatan');
+          $('backBtn').hidden = false;
+          var menu = $('menu');
+          menu.hidden = false;
+          if (!rows.length) return menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
+
+          var filter = el('select', 'field wide');
+          filter.setAttribute('aria-label', 'Saring lokasi');
+          function option(text, value) {
+            var o = el('option', '', text);
+            o.value = value;
+            filter.appendChild(o);
+          }
+          option('Semua lokasi', 'all');
+          var names = rows.map(function (r) { return r.loc; }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+          names.sort(function (a, b) { return a.localeCompare(b, 'id', { numeric: true }); });
+          names.forEach(function (n) { option(n || 'Tanpa lokasi (hitung cepat)', '=' + n); });
+          menu.appendChild(filter);
+
+          var list = menu.appendChild(el('div', 'menu-list'));
+          var more = menu.appendChild(button('action secondary', '', function () { addPage(); }));
+          var shown, chosen;
+          function addPage() {
+            chosen.slice(shown, shown + PAGE).forEach(function (r) {
+              var card = el('div', 'card', showNum(round(r.ls, 2)) + ' l/s');
+              card.appendChild(el('small', '', new Date(r.t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + (r.loc || 'Tanpa lokasi')));
+              card.appendChild(el('small', '', methods[r.m] ? methods[r.m].name : r.m));
+              card.appendChild(el('small', '', valuesText(methods[r.m], r.in)));
+              if (r.note) card.appendChild(el('small', '', r.note));
+              r.warn.forEach(function (w) { card.appendChild(el('small', 'warn-text', w)); });
+              list.appendChild(card);
+            });
+            shown = Math.min(shown + PAGE, chosen.length);
+            more.textContent = 'Tampilkan lebih banyak (' + (chosen.length - shown) + ')';
+            more.hidden = shown === chosen.length;
+          }
+          function apply() {
+            list.textContent = '';
+            shown = 0;
+            chosen = rows.filter(function (r) { return filter.value === 'all' || '=' + r.loc === filter.value; });
+            addPage();
+          }
+          filter.addEventListener('change', apply);
+          apply();
+        });
       }
 
       // ----- layar ukur
@@ -808,6 +881,7 @@
         return fetchYaml('./methods/index.yaml');
       }).then(function (index) {
         if (params.get('edit') || params.get('new')) return showLocationForm(index, params);
+        if (params.get('log')) return showLog(index);
         var id = params.get('m');
         if (!id) return showHome(index);
         var entry = index.methods.filter(function (m) { return m.id === id; })[0];
@@ -820,9 +894,10 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.1',
+        version: 'v3.2',
         notes: [
-          'Data disimpan di penyimpanan yang lebih aman dan lebih besar; data lama ikut dipindah'
+          'Data disimpan di penyimpanan yang lebih aman dan lebih besar; data lama ikut dipindah',
+          'Lihat catatan: semua pengukuran dapat dibaca di aplikasi, disaring per lokasi'
         ]
       };
 
