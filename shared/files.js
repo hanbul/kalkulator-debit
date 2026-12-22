@@ -20,17 +20,58 @@
     { id: 'h1_min', label: 'Tinggi air terendah', unit: 'cm', default: '0' },
     { id: 'h1_max', label: 'Tinggi air tertinggi', unit: 'cm', default: '100' }
   ];
-  function locationVars(method) { return method.variables.static.concat(RANGE); }
-  // lokasi lama belum punya batas: pakai angka umum
-  function withRange(values) {
+  // koreksi titik nol peilschaal: angka yang terbaca saat tinggi air sebenarnya 0
+  var ZERO = [
+    { id: 'h1_nol', label: 'Titik nol peilschaal hulu', unit: 'cm', default: '0' },
+    { id: 'h2_nol', label: 'Titik nol peilschaal hilir', unit: 'cm', default: '0' }
+  ];
+  // hanya untuk h1/h2 yang dibaca; metode dengan h0 sudah punya koreksi sendiri di rumusnya
+  function zeroVars(method) {
+    if (!method || method.variables.static.some(function (v) { return v.id === 'h0'; })) return [];
+    return ZERO.filter(function (z) { return method.variables.dynamic.some(function (v) { return v.id + '_nol' === z.id; }); });
+  }
+  function locationVars(method) { return method.variables.static.concat(zeroVars(method), RANGE); }
+  // semua parameter yang mungkin tersimpan, untuk nama dan satuannya
+  function allVars(method) { return methodVars(method).concat(ZERO, RANGE); }
+
+  // Bacaan disimpan apa adanya; yang masuk rumus = bacaan − titik nol.
+  // Hilir di bawah titik nol dianggap 0 (tidak menahan aliran).
+  function corrected(values) {
     var o = {};
     Object.keys(values).forEach(function (id) { o[id] = values[id]; });
-    RANGE.forEach(function (v) { if (o[v.id] === undefined) o[v.id] = v.default; });
+    ZERO.forEach(function (z) {
+      var id = z.id.slice(0, 2), zero = parseFloat(values[z.id]), n = parseFloat(values[id]);
+      if (!zero || isNaN(n)) return;
+      n = Math.round((n - zero) * 1e6) / 1e6; // buang sisa pembulatan komputer
+      o[id] = String(id === 'h2' ? Math.max(0, n) : n);
+    });
+    return o;
+  }
+  function run(method, values) { return root.MethodEngine.run(method, corrected(values)); }
+  // "Setelah koreksi titik nol: hulu 40 cm, hilir 12 cm"; '' bila tidak ada koreksi
+  function zeroText(values) {
+    var real = corrected(values);
+    var list = ZERO.filter(function (z) { return parseFloat(values[z.id]) && values[z.id.slice(0, 2)] !== undefined; }).map(function (z) {
+      return (z.id === 'h1_nol' ? 'hulu ' : 'hilir ') + real[z.id.slice(0, 2)].replace('.', ',') + ' cm';
+    });
+    return list.length ? 'Setelah koreksi titik nol: ' + list.join(', ') : '';
+  }
+  // titik nol ikut di catatan hanya bila bukan 0
+  function addZeros(method, from, values) {
+    zeroVars(method).forEach(function (z) { if (parseFloat(from[z.id])) values[z.id] = from[z.id]; else delete values[z.id]; });
+    return values;
+  }
+
+  // lokasi lama belum punya titik nol dan batas: pakai angka umum
+  function withDefaults(values) {
+    var o = {};
+    Object.keys(values).forEach(function (id) { o[id] = values[id]; });
+    ZERO.concat(RANGE).forEach(function (v) { if (o[v.id] === undefined) o[v.id] = v.default; });
     return o;
   }
   // teks peringatan bila bacaan h1 di luar batas lokasi; '' bila wajar
   function rangeWarning(method, locValues, values) {
-    var h1 = method.variables.dynamic.filter(function (v) { return v.id === 'h1'; })[0], limits = withRange(locValues);
+    var h1 = method.variables.dynamic.filter(function (v) { return v.id === 'h1'; })[0], limits = withDefaults(locValues);
     if (!h1) return '';
     var n = parseFloat(values.h1);
     if (n >= parseFloat(limits.h1_min) && n <= parseFloat(limits.h1_max)) return '';
@@ -43,7 +84,7 @@
 
   function packParams(method, values) {
     var names = {};
-    methodVars(method).concat(RANGE).forEach(function (v) { names[v.id] = paramName(v); });
+    allVars(method).forEach(function (v) { names[v.id] = paramName(v); });
     return Object.keys(values).map(function (id) { return (names[id] || id) + '=' + plain(values[id]); }).join('|');
   }
 
@@ -248,7 +289,7 @@
 
   // syarat metode yang hanya menyangkut dimensi; hasil: langkah yang dilanggar atau null
   function staticProblem(method, values) {
-    var limits = withRange(values);
+    var limits = withDefaults(values);
     if (parseFloat(limits.h1_min) >= parseFloat(limits.h1_max)) {
       return { invalid: ['h1_min', 'h1_max'], message: 'Tinggi air terendah harus lebih kecil dari yang tertinggi.' };
     }
@@ -316,7 +357,7 @@
     var m = methods[r.m];
     delete r.recalc;
     if (!m || m.version !== r.ver) return 'lewat';
-    var res = root.MethodEngine.run(m, r.in);
+    var res = run(m, r.in);
     var ls = res.ok ? numberOrNull(res.litersPerSecond) : null;
     if (ls === r.ls || (ls !== null && r.ls !== null && Math.abs(ls - r.ls) <= 1e-6 * Math.max(1, Math.abs(ls)))) return 'cocok';
     r.recalc = ls;
@@ -424,7 +465,7 @@
         else values[v.id] = value;
       });
       Object.keys(vars).forEach(function (key) {
-        if (!error && values[vars[key].id] === undefined && RANGE.indexOf(vars[key]) < 0) error = key + ' belum diisi';
+        if (!error && values[vars[key].id] === undefined && ZERO.concat(RANGE).indexOf(vars[key]) < 0) error = key + ' belum diisi';
       });
       var problem = error ? null : staticProblem(m, values);
       if (problem) error = problem.message;
@@ -433,7 +474,7 @@
   }
 
   function sameLocation(a, b) {
-    var va = withRange(a.values), vb = withRange(b.values), ka = Object.keys(va);
+    var va = withDefaults(a.values), vb = withDefaults(b.values), ka = Object.keys(va);
     return a.method === b.method && ka.length === Object.keys(vb).length && ka.every(function (k) {
       return readNum(va[k]) === readNum(vb[k]) || parseFloat(va[k]) === parseFloat(vb[k]);
     });
@@ -441,7 +482,7 @@
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, rangeVars: RANGE, locationVars: locationVars, withRange: withRange, rangeWarning: rangeWarning, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, zeroVars: zeroVars, rangeVars: RANGE, run: run, zeroText: zeroText, addZeros: addZeros, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

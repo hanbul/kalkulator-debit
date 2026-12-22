@@ -1,10 +1,11 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
 // locations:    { name, method, values }
-//   values = dimensi + batas wajar bacaan (h1_min, h1_max; boleh tidak ada = 0 dan 100)
+//   values = dimensi + titik nol peilschaal (h1_nol, h2_nol; tidak ada = 0)
+//     + batas wajar bacaan (h1_min, h1_max; tidak ada = 0 dan 100)
 // measurements: { id, t, loc, m, ver, in, Q, ls, note, warn, read, photo, recalc?, edited? }
 //   t = waktu ISO (UTC); loc = '' untuk hitung cepat; ver = versi metode;
-//   in = bacaan + dimensi menurut nama; read = cara baca; photo = id foto atau null;
+//   in = bacaan + dimensi menurut nama, dan h1_nol/h2_nol bila bukan 0; read = cara baca; photo = id foto atau null;
 //   recalc = Q hasil hitung ulang (l/s), hanya bila berbeda saat impor;
 //   edited = waktu terakhir catatan diubah, hanya bila pernah diubah
 // photos:       { id, type, blob } — disiapkan untuk fase 6

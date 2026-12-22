@@ -205,6 +205,26 @@
       eq('batas: ikut cadangan', kept.locations[0].values, limited.B.values);
       eq('batas: lokasi lama = 0 sampai 100', [F.sameLocation(oldData.locations.BMK1, { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_min: '0', h1_max: '100' } }), F.sameLocation(oldData.locations.BMK1, limited.B)], [true, false]);
       err('A;pintu-sorong;b_cm=150|cc=0.6|h1_min_cm=100|h1_max_cm=50', 'lebih kecil');
+      // koreksi titik nol
+      const q = (id, v) => { const r = F.run(methods[id], v); return r.ok ? r.litersPerSecond : r.message; };
+      const plainIn = { h1: '100', h2: '40', a: '30', b: '150', cc: '0.61' };
+      const zeroIn = { ...plainIn, h1: '105.3', h2: '37', h1_nol: '5.3', h2_nol: '-3' };
+      eq('titik nol: hulu dan hilir', q('pintu-sorong', zeroIn), q('pintu-sorong', plainIn));
+      eq('titik nol: hilir di bawah nol = 0', q('pintu-sorong', { ...plainIn, h2: '0', h2_nol: '5' }), q('pintu-sorong', { ...plainIn, h2: '0' }));
+      eq('titik nol: tanpa koreksi, negatif tetap ditolak', q('pintu-sorong', { ...plainIn, h2: '-1' }), 'Tinggi air di hilir tidak boleh negatif.');
+      const weir = { h1: '50', h2: '10', b: '200', p: '50', L: '150' };
+      eq('titik nol: ambang lebar', q('ambang-lebar', { ...weir, h1: '45', h1_nol: '-5' }), q('ambang-lebar', weir));
+      eq('titik nol: teks', [F.zeroText(zeroIn), F.zeroText(plainIn)], ['Setelah koreksi titik nol: hulu 100 cm, hilir 40 cm', '']);
+      eq('titik nol: isian per metode', ['pintu-sorong', 'ambang-lebar', 'debit-umum'].map(id => F.zeroVars(methods[id]).length), [2, 2, 0]);
+      eq('titik nol: hanya dicatat bila bukan 0', F.addZeros(gate, { h1_nol: '0', h2_nol: '2' }, { h1: '9' }), { h1: '9', h2_nol: '2' });
+      const zeroRow = rec({ in: zeroIn });
+      log(F.logCsv([zeroRow], methods).includes('h1_cm=105.3|h2_cm=37|a_cm=30|b_cm=150|cc=0.61|h1_nol_cm=5.3|h2_nol_cm=-3'), 'titik nol: bacaan asli dan koreksi di CSV');
+      const zeroLocs = { B: { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_nol: '5.3', h2_nol: '-3', h1_min: '10', h1_max: '200' } } };
+      eq('titik nol: CSV lokasi bolak-balik', F.readLocations(enc(F.locationsCsv(zeroLocs, methods)), methods)[0].values, zeroLocs.B.values);
+      const zeroBack = await F.readBackup(await bytes(await F.backup({ locations: zeroLocs, measurements: [zeroRow], photos: [] }, methods, {})), methods);
+      eq('titik nol: cadangan utuh dan Q cocok', [zeroBack.different, zeroBack.measurements[0].in, zeroBack.locations[0].values], [0, zeroIn, zeroLocs.B.values]);
+      eq('titik nol: lokasi lama = 0', F.sameLocation(oldData.locations.BMK1, { method: 'pintu-sorong', values: { b: '150', cc: '0.61', h1_nol: '0', h2_nol: '0' } }), true);
+      err('A;debit-umum;h0_cm=0|C=2|a=1.5|h1_nol_cm=5', 'tidak dikenal');
       await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods)), methods), 'Baris judul');
     }
 
