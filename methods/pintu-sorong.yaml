@@ -87,6 +87,10 @@ variables:
     - { id: cc, label: "Koefisien Kontraksi (Cc)", unit: "", default: 0.6 }
 
 compute:
+  # --- pintu tertutup: debit 0 berapa pun tinggi airnya (DECISIONS.md 0029); tidak ada di calc/pintu-sorong.js
+  - finish: "a == 0"
+    values: { Q: 0, flowType: "Pintu tertutup: debit 0, kebocoran tidak dihitung" }
+
   # --- validasi input (urutan dan pesan sama persis dengan calc/pintu-sorong.js)
   - check: "h1 > 0"
     invalid: [h1]
@@ -96,7 +100,7 @@ compute:
     message: "Tinggi air di hilir tidak boleh negatif."
   - check: "a > 0"
     invalid: [a]
-    message: "Bukaan pintu harus lebih besar dari 0 cm."
+    message: "Bukaan pintu tidak boleh negatif. Isi 0 bila pintu tertutup."
   - check: "b > 0"
     invalid: [b]
     message: "Lebar pintu harus lebih besar dari 0 cm."

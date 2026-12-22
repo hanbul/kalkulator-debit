@@ -175,6 +175,15 @@
                 }
         log(badCount === 0, 'sweep exact equality: ' + (checked - badCount) + '/' + checked + ' identical');
 
+        // pintu tertutup: Q = 0, juga saat saluran hulu kosong atau hilir lebih tinggi
+        [[100, 10], [0, 0], [50, 60]].forEach(([h1, h2]) => {
+          const r = MethodEngine.run(method, { h1, h2, a: 0, b: 100, cc: 0.6 });
+          eq('tertutup h1=' + h1 + ' h2=' + h2, [r.ok, r.Q, r.litersPerSecond, r.warnings.length, 'Cd' in r, r.flowType].join(),
+            'true,0,0,0,false,Pintu tertutup: debit 0, kebocoran tidak dihitung');
+        });
+        eq('bukaan negatif ditolak', MethodEngine.run(method, { h1: 100, h2: 10, a: -1, b: 100, cc: 0.6 }).ok, false);
+        eq('bukaan kosong ditolak', MethodEngine.run(method, { h1: 100, h2: 10, a: '', b: 100, cc: 0.6 }).ok, false);
+
         // ---------- E. ambang lebar vs contoh perhitungan docx (SNI 8137 / ISO 3846) ----------
         // Bangunan: p=20 cm, b=50 cm, L=60 cm, h1=23 cm (docx Bab 3).
         const al1 = MethodEngine.run(ambang, { h1: 23, h2: 0, b: 50, p: 20, L: 60 });

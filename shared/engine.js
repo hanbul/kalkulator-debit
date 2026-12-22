@@ -13,6 +13,8 @@
 //     { check, invalid: [ids], message, level? }       — expr must be truthy;
 //         level: "error" (default, stops with no result — hard limit) or
 //         "warning" (soft limit: computation continues, message is collected)
+//     { finish, values: { id: value } }                — expr truthy: assign the values and
+//         skip all remaining steps; outputs that cannot be computed are left out
 //     { id, formula }                                  — assign expression
 //     { id, cases: [ { when?, formula|text, warning? } ] } — first match wins;
 //         a case without `when` is the fallback
@@ -83,14 +85,20 @@
 
     var warnings = [];
 
+    var finished = false;
     var steps = method.compute || [];
-    for (var s = 0; s < steps.length; s++) {
+    for (var s = 0; s < steps.length && !finished; s++) {
       var step = steps[s];
       try {
         if (step.check !== undefined) {
           if (Formula.run(step.check, env) === 0) {
             if (step.level === 'warning') warnings.push(step.message);
             else return fail(step.invalid, step.message);
+          }
+        } else if (step.finish !== undefined) {
+          if (Formula.run(step.finish, env) !== 0) {
+            Object.keys(step.values).forEach(function (id) { env[id] = step.values[id]; });
+            finished = true;
           }
         } else if (step.formula !== undefined) {
           env[step.id] = Formula.run(step.formula, env);
@@ -140,7 +148,8 @@
     try {
       Object.keys(output).forEach(function (key) {
         var expr = output[key];
-        result[key] = (expr in env) ? env[expr] : Formula.run(expr, env);
+        if (expr in env) result[key] = env[expr];
+        else try { result[key] = Formula.run(expr, env); } catch (e) { if (!finished) throw e; }
       });
     } catch (e) {
       return fail([], 'Kesalahan pada output metode: ' + e.message);

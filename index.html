@@ -1384,7 +1384,10 @@
           noteLines.textContent = '';
           notes.hidden = !current;
           if (gaugeText) noteLines.appendChild(el('div', '', gaugeText));
-          if (current) (display.lines || []).forEach(function (tpl) { noteLines.appendChild(el('div', '', renderTemplate(tpl, res))); });
+          if (current) (display.lines || []).filter(function (tpl) {
+            // pintu tertutup: Cd dan lainnya tidak ada, barisnya tidak ditampilkan
+            return (tpl.match(/\{\w+/g) || []).every(function (id) { return res[id.slice(1)] !== undefined; });
+          }).forEach(function (tpl) { noteLines.appendChild(el('div', '', renderTemplate(tpl, res))); });
         }
 
         // Reset: hanya bacaan; bisa diurungkan selama 5 detik
@@ -1708,8 +1711,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.18',
+        version: 'v3.19',
         notes: [
+          'Pintu sorong: pintu tertutup (bukaan 0) bisa dicatat dengan debit 0',
           'Jeda waktu ukur antar sub-lokasi bisa diatur per bangunan lewat Ubah lokasi (awalnya 60 menit)',
           'Riwayat per lokasi: grafik debit terhadap waktu di atas tabel catatan, dibuka dari menu ⋮ di layar ukur. Catatan bisa disaring per sub-lokasi dan waktu',
           'Satuan bisa dipilih per lokasi lewat Ubah lokasi: cm atau m, l/s atau m³/s. Catatan, Excel, dan CSV tetap cm dan l/s',
