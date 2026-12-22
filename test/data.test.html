@@ -14,6 +14,7 @@
   <script src="../shared/formula.js"></script>
   <script src="../shared/engine.js"></script>
   <script src="../shared/store.js"></script>
+  <script src="../shared/files.js"></script>
   <script>
     // Memakai basis data terpisah (kd-test), data aplikasi tidak disentuh.
     const out = document.getElementById('out');
@@ -83,9 +84,35 @@
       S.close();
     }
 
+    const F = KDFiles;
+    const rec = over => ({
+      id: 'id-1', t: new Date(2026, 11, 22, 14, 5, 33).toISOString(), loc: 'BMK1', m: 'pintu-sorong', ver: '1.0',
+      in: { h1: '100', h2: '40', a: '30', b: '150', cc: '.61' }, Q: 1.1178910470472825, ls: 1117.8910470472824,
+      note: 'Bebas', warn: [], read: 'manual', photo: null, ...over
+    });
+    const bytes = async blob => new Uint8Array(await blob.arrayBuffer());
+
+    async function testExport(methods) {
+      eq('crc32 nilai baku', F.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
+      const text = F.logCsv([rec(), rec({ loc: 'A;"B"', warn: ['x', 'y'], recalc: 5, photo: 'p1' })], methods).split('\r\n');
+      eq('CSV judul', text[0], '\ufeffwaktu;lokasi;metode;parameter;Q (l/s);cara_baca;foto;keterangan');
+      eq('CSV baris', text[1], '2026-12-22 14:05:33;BMK1;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;;Bebas');
+      eq('CSV tanda kutip, peringatan, foto', text[2],
+        '2026-12-22 14:05:33;"A;""B""";pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;foto/p1.jpg;Bebas | x | y | Q tidak cocok: hitung ulang 5,00 l/s');
+      eq('CSV lokasi', F.locationsCsv(oldData.locations, methods), '\ufefflokasi;metode;parameter\r\nBMK1;pintu-sorong@1.0;b_cm=150|cc=0.61\r\n');
+      const sheet = new TextDecoder().decode(await bytes(F.logXlsx([rec({ loc: 'A & <B>' })], methods)));
+      const serial = Date.UTC(2026, 11, 22, 14, 5, 33) / 864e5 + 25569;
+      log(sheet.includes('<c r="A2" s="2"><v>' + serial + '</v></c>'), 'xlsx: waktu sebagai tanggal');
+      log(sheet.includes('<c r="E2" s="3"><v>1117.8910470472824</v></c>'), 'xlsx: Q sebagai angka');
+      log(sheet.includes('A &amp; &lt;B&gt;'), 'xlsx: tanda khusus aman');
+    }
+
     (async () => {
       try {
         await testStore();
+        const methods = {};
+        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum']) methods[id] = await fetchMethod(id);
+        await testExport(methods);
       } catch (e) { log(false, 'berhenti: ' + e.message); }
       await wipe();
       const h = document.createElement('h1');

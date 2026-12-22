@@ -115,6 +115,8 @@
     });
   }
 
+  function photos() { return getAll('photos'); }
+
   function count() {
     return transact(['measurements'], 'readonly', function (tx, set) {
       tx.objectStore('measurements').count().onsuccess = function (e) { set(e.target.result); };
@@ -166,7 +168,7 @@
   function clearMeasurements() { return write('measurements', function (s) { s.clear(); }); }
 
   root.KDStore = {
-    open: open, newId: newId, locations: locations, measurements: measurements, count: count, last: last,
+    open: open, newId: newId, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, clearMeasurements: clearMeasurements,
     close: function () { db.close(); }
