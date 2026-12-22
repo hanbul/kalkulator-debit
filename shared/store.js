@@ -1,6 +1,7 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
-// locations:    { name, method, values, sub? }
+// locations:    { name, method, values, sub?, units? }
+//   values selalu cm; units = satuan tampilan yang bukan bawaan, lihat UNITS di files.js
 //   sub = kode sub-lokasi yang diketik pengguna ("ka", "ki2"); name = bangunan + ' ' + sub ("BMK1 ka").
 //   Tanpa sub, lokasi itu bangunannya sendiri. Catatan hanya menyimpan name.
 //   values = dimensi + koreksi peilschaal (h1_nol, h1_miring, h2_nol, h2_miring; tidak ada = 0)
@@ -124,6 +125,7 @@
       rows.forEach(function (r) {
         o[r.name] = { method: r.method, values: r.values };
         if (r.sub) o[r.name].sub = r.sub;
+        if (r.units) o[r.name].units = r.units;
       });
       return o;
     });
@@ -165,6 +167,7 @@
       function make(from, to) {
         var row = { name: fullName(base, from.sub), method: from.method, values: from.values };
         if (from.sub) row.sub = from.sub;
+        if (from.units && Object.keys(from.units).length) row.units = from.units;
         return { from: to, row: row };
       }
       ls.getAll().onsuccess = function (e) {

@@ -110,6 +110,11 @@
       eq('sub: lokasi lama digabung', (await S.locations())['LAMA ka'].sub, 'ka');
       for (const n of Object.keys(await S.locations())) await S.removeLocation(n);
       eq('sub: hapus semua melepas sematan', await S.pins(), []);
+      await S.saveLocation('U1', { ...point('', '5'), units: { level: 'm' } }, null);
+      await S.saveLocation('U1', point('ka', '6'), null);
+      await S.saveLocation('U2', point('ka', '6'), 'U1 ka');
+      eq('satuan: tersimpan dan ikut ganti nama', [(await S.locations()).U2.units, (await S.locations())['U2 ka'].units], [{ level: 'm' }, undefined]);
+      for (const n of Object.keys(await S.locations())) await S.removeLocation(n);
       await S.clearMeasurements();
       S.close();
       await S.open(DB, oldData);
@@ -269,6 +274,27 @@
       log(F.logCsv([rec({ loc: 'BMK1 ka' })], methods, subLocs).includes(';BMK1;ka;pintu-sorong@1.0;'), 'sub: kolom di CSV pengukuran');
       const subBack = await F.readBackup(await bytes(await F.backup({ locations: subLocs, measurements: [], photos: [] }, methods, {})), methods);
       eq('sub: ikut cadangan', subBack.locations.map(l => l.sub), ['ka', undefined]);
+
+      // satuan per lokasi: hanya tampilan, isi tetap cm
+      const ps = methods['pintu-sorong'], du = methods['debit-umum'], m = { level: 'm', size: 'm', q: 'm³/s' };
+      eq('satuan: konversi', [F.convert('150', 'cm', 'm'), F.convert('1,5', 'm', 'cm'), F.convert('35.3', 'cm', 'm'), F.convert('0.353', 'm', 'cm'), F.convert('-3', 'cm', 'm'), F.convert('', 'cm', 'm'), F.convert('1a', 'm', 'cm'), F.convert('007', 'cm', 'cm')],
+        ['1.5', '150', '0.353', '35.3', '-0.03', '', '1a', '007']);
+      eq('satuan: angka tanpa satuan (Cc, C, kemiringan) tidak dikonversi', [F.convert('0.61', 'cm', ''), F.convert('0.61', '', 'cm'), F.convert('1.5', '', '')], ['0.61', '0.61', '1.5']);
+      let drift = 0;
+      for (let i = 0; i <= 20000; i++) { const cm = String(i / 100); if (F.convert(F.convert(cm, 'cm', 'm'), 'm', 'cm') !== cm) drift++; }
+      eq('satuan: bolak-balik 0-200 cm tidak bergeser', drift, 0);
+      const vu = (me, id, u) => F.varUnit(me, F.allVars(me).find(v => v.id === id), u);
+      eq('satuan: kelompok', [vu(ps, 'h1', { level: 'm' }), vu(ps, 'a', { level: 'm' }), vu(ps, 'b', { level: 'm' }), vu(ps, 'b', { size: 'm' }), vu(ps, 'cc', m), vu(ps, 'h1_max', { level: 'm' }), vu(ps, 'h1_miring', m), vu(du, 'h0', { level: 'm' })],
+        ['m', 'm', 'cm', 'm', '', 'm', '', 'm']);
+      eq('satuan: hanya yang dikenal dan bukan bawaan', [F.readUnits({ level: 'm', size: 'cm', q: 'kaki' }), F.readUnits({ level: 'cm' }), F.readUnits(null)], [{ level: 'm' }, undefined, undefined]);
+      log(F.rangeWarning(ps, {}, { h1: '150' }, m).includes('1,5 m di luar batas wajar lokasi ini (0 s.d. 1 m)'), 'satuan: peringatan batas');
+      eq('satuan: teks koreksi', F.gaugeText({ h1: '105', h1_nol: '5' }, m), 'Setelah koreksi peilschaal: hulu 1 m');
+      const unitLocs = { U1: { method: 'pintu-sorong', values: { b: '150', cc: '0.61' }, units: m } };
+      const unitBack = await F.readBackup(await bytes(await F.backup({ locations: unitLocs, measurements: [], photos: [] }, methods, {})), methods);
+      eq('satuan: ikut cadangan, isi tetap cm', [unitBack.locations[0].units, unitBack.locations[0].values.b], [m, '150']);
+      const unitCsv = F.locationsCsv(unitLocs, methods);
+      log(unitCsv.includes('b_cm=150'), 'satuan: CSV tetap cm');
+      log(F.sameLocation(unitLocs.U1, F.readLocations(enc(unitCsv), methods, unitLocs)[0]), 'satuan: impor CSV mempertahankan satuan');
       err('A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=-1', 'tidak boleh minus');
       eq('miring: CSV lokasi', F.readLocations(enc(H + 'A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=1,5'), methods)[0].values, { b: '150', cc: '0.6', h1_miring: '1.5' });
       await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods, {})), methods), 'Baris judul');

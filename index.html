@@ -66,6 +66,7 @@
     input::-webkit-date-and-time-value { text-align: left; }
     .unit { font-size: 17px; }
     .section-label { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+    .unit-row { display: grid; grid-template-columns: minmax(0, 1fr) 116px; gap: 10px; align-items: center; }
     .static-row { display: flex; justify-content: space-between; gap: 16px; font-size: 16px; line-height: 1.3; }
     .static-row b { white-space: nowrap; }
     .notes { border-top: 1px solid var(--line); padding: 12px 0 4px; font-size: 14px; line-height: 1.4; color: #222; }
@@ -349,13 +350,13 @@
           });
         });
       }
-      function row(v, input, hint) {
+      function row(v, input, hint, unit) {
         var label = el('label', 'row');
         var text = el('span', 'label', v.label || v.id);
         if (hint) text.appendChild(el('span', 'hint', hint));
         label.appendChild(text);
         label.appendChild(input);
-        label.appendChild(el('span', 'unit', v.unit || ''));
+        label.appendChild(el('span', 'unit', unit === undefined ? v.unit || '' : unit));
         return label;
       }
       function labels(vars) { return vars.map(function (v) { return v.label || v.id; }).join(', '); }
@@ -1052,7 +1053,8 @@
           b[id] = now[id];
           var after = valuesText(methods[to.method], b);
           return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
-        }).concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–')).join(', ');
+        }).concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–'))
+          .concat(KDFiles.unitsText(from.units) === KDFiles.unitsText(to.units) ? [] : 'satuan: ' + KDFiles.unitsText(to.units)).join(', ');
       }
 
       function previewBackup(methods, data, b) {
@@ -1150,6 +1152,11 @@
         var staticKey = 'kd-static-' + method.id;
 
         var savedStatic = loc ? (loc.values || {}) : (storageGet(staticKey) || {});
+        // satuan pilihan lokasi ini; rumus dan catatan tetap cm dan l/s
+        var units = loc && loc.units || {};
+        function unitOf(v) { return KDFiles.varUnit(method, v, units); }
+        function shown(v, value) { return showNum(KDFiles.convert(value, 'cm', unitOf(v))); }
+        function showQ(ls) { return units.q ? showNum(round(ls / 1000, 4)) + ' ' + units.q : showNum(round(ls, 2)) + ' l/s'; }
 
         setTitle(locName || method.name, locName ? method.name : 'Hitung cepat');
         useFixedLayout();
@@ -1167,7 +1174,7 @@
               var a = strip.appendChild(el('a', '', subLabel(locs[name]))), last = lasts[name];
               var old = last && KDFiles.localDay(new Date(last.t)) !== KDFiles.localDay(new Date());
               a.href = calcUrl(locs, name);
-              a.appendChild(el('small', '', last ? showNum(round(last.ls, 1)) + (old ? ' · ' + when(last.t).slice(0, 5) : '') : '–'));
+              a.appendChild(el('small', '', last ? showNum(round(last.ls, 1)) + (units.q ? ' l/s' : '') + (old ? ' · ' + when(last.t).slice(0, 5) : '') : '–'));
               if (name !== locName) {
                 // pindah tanpa menumpuk riwayat, supaya tombol kembali ponsel tetap singkat
                 return a.addEventListener('click', function (e) { e.preventDefault(); location.replace(a.href); });
@@ -1184,6 +1191,7 @@
 
         var display = method.display || {};
         var main = display.main || { value: 'Q', decimals: 4, unit: 'm³/s' };
+        if (units.q && main.value === 'litersPerSecond') main = { value: 'Q', decimals: 4, unit: units.q };
         $('resultUnit').textContent = main.unit || '';
 
         var form = $('form');
@@ -1191,7 +1199,7 @@
         dynamicVars.forEach(function (v) {
           var input = inputs[v.id] = numberInput('var-' + v.id, '');
           var old = previous && previous.in[v.id];
-          form.appendChild(row(v, input, old !== undefined && old !== null && old !== '' ? 'terakhir ' + showNum(old) : ''));
+          form.appendChild(row(v, input, old !== undefined && old !== null && old !== '' ? 'terakhir ' + shown(v, old) : '', unitOf(v)));
         });
         if (staticVars.length) {
           form.appendChild(el('div', 'section-label', locName ? 'Dimensi lokasi (ubah lewat menu ⋮)' : 'Dimensi'));
@@ -1201,7 +1209,7 @@
               var value = savedStatic[v.id];
               var line = el('div', 'static-row');
               line.appendChild(el('span', '', v.label || v.id));
-              line.appendChild(el('b', '', (value === undefined || value === '' ? '–' : showNum(value)) + (v.unit ? ' ' + v.unit : '')));
+              line.appendChild(el('b', '', (value === undefined || value === '' ? '–' : shown(v, value)) + (v.unit ? ' ' + unitOf(v) : '')));
               form.appendChild(line);
             } else {
               inputs[v.id] = numberInput('var-' + v.id, savedStatic[v.id] !== undefined ? savedStatic[v.id] : v.default);
@@ -1216,7 +1224,7 @@
         form.appendChild(notes);
 
         // bacaan yang belum dicatat bertahan bila aplikasi tertutup (paling lama 30 menit)
-        var draftKey = method.id + '|' + (locName || '');
+        var draftKey = method.id + '|' + (locName || '') + (units.level ? '|' + units.level : '');
         var draft = storageGet('kd-draft');
         if (draft && draft.k === draftKey && Date.now() - draft.t < 30 * 60 * 1000) {
           dynamicVars.forEach(function (v) { inputs[v.id].value = draft.v[v.id] || ''; });
@@ -1233,7 +1241,7 @@
           var values = {}, bad = [], missing = [], res = null, gaugeText = '';
           dynamicVars.concat(staticVars).forEach(function (v) {
             var input = inputs[v.id];
-            var n = readNum(input ? input.value : savedStatic[v.id]);
+            var n = readNum(input ? KDFiles.convert(input.value, unitOf(v), 'cm') : savedStatic[v.id]);
             if (input) input.classList.toggle('invalid', n === null);
             if (n === null) bad.push(v); else if (n === '') missing.push(v); else values[v.id] = n;
           });
@@ -1248,13 +1256,13 @@
           else if (missing.length) message = { text: 'Isi: ' + labels(missing), kind: '' };
           else {
             if (locName) KDFiles.addGauge(method, savedStatic, values);
-            gaugeText = KDFiles.gaugeText(values);
+            gaugeText = KDFiles.gaugeText(values, units);
             res = KDFiles.run(method, values);
             if (!res.ok) {
               (res.invalid || []).forEach(function (id) { if (inputs[id]) inputs[id].classList.add('invalid'); });
               message = { text: [res.message, gaugeText].filter(Boolean).join('\n'), kind: 'error' };
             } else {
-              var odd = loc ? KDFiles.rangeWarning(method, savedStatic, values) : '';
+              var odd = loc ? KDFiles.rangeWarning(method, savedStatic, values, units) : '';
               if (odd) res.warnings.unshift(odd);
               current = { res: res, values: values };
               message = res.warnings.length
@@ -1330,7 +1338,7 @@
             recorded = { sig: sig, at: Date.now(), id: entry.id };
             storageSet('kd-draft', null);
             drawSiblings();
-            notify('Tercatat' + (locName ? ' di ' + locName : '') + ': ' + showNum(round(entry.ls, 2)) + ' l/s', 'ok', 'Batalkan', cancelRecord);
+            notify('Tercatat' + (locName ? ' di ' + locName : '') + ': ' + showQ(entry.ls), 'ok', 'Batalkan', cancelRecord);
           }, function (e) {
             notify('GAGAL dicatat: ' + saveError(e) + '. Unduh data di tab Data, lalu hapus catatan lama.', 'error');
           }).then(function () { busy = false; });
@@ -1426,6 +1434,32 @@
         methodLabel.appendChild(select);
         form.appendChild(methodLabel);
 
+        // satuan tampilan; angka yang sudah terisi ikut dikonversi saat satuannya diganti
+        var source = existing || (others.length ? locs[others[0]] : null); // sub-lokasi baru mengikuti bangunannya
+        var units = {}, unitCells = {};
+        form.appendChild(el('div', 'section-label', 'Satuan'));
+        KDFiles.units.forEach(function (u) {
+          var pick = el('select', 'field unit-pick');
+          pick.id = 'loc-unit-' + u.id;
+          u.options.forEach(function (t) { pick.appendChild(el('option', '', t)).value = t; });
+          units[u.id] = pick.value = source && source.units && source.units[u.id] || u.options[0];
+          var line = form.appendChild(el('label', 'unit-row'));
+          line.appendChild(el('span', 'label', u.label));
+          line.appendChild(pick);
+          pick.addEventListener('change', function () {
+            var before = {};
+            if (method) KDFiles.locationVars(method).forEach(function (v) { before[v.id] = unitOf(v); });
+            units[u.id] = pick.value;
+            if (method) KDFiles.locationVars(method).forEach(function (v) {
+              var now = unitOf(v);
+              if (now === before[v.id]) return;
+              inputs[v.id].value = showNum(KDFiles.convert(inputs[v.id].value, before[v.id], now));
+              unitCells[v.id].textContent = now;
+            });
+          });
+        });
+        function unitOf(v) { return KDFiles.varUnit(method, v, units); }
+
         form.appendChild(el('div', 'section-label', 'Dimensi'));
         var fields = el('div', 'form');
         fields.style.padding = '0';
@@ -1453,9 +1487,9 @@
                 fields.appendChild(el('div', 'section-label', 'Batas wajar bacaan tinggi air'));
                 fields.appendChild(el('div', 'empty', 'Bacaan di luar batas ini diberi peringatan, tetapi tetap bisa dicatat.'));
               }
-              inputs[v.id] = numberInput('loc-' + v.id, start[v.id] !== undefined ? start[v.id] : v.default);
+              inputs[v.id] = numberInput('loc-' + v.id, KDFiles.convert(start[v.id] !== undefined ? start[v.id] : v.default, 'cm', unitOf(v)));
               if (/_nol$/.test(v.id)) inputs[v.id].inputMode = 'text'; // papan angka iPhone tidak punya tanda minus
-              fields.appendChild(row(v, inputs[v.id]));
+              unitCells[v.id] = fields.appendChild(row(v, inputs[v.id], '', unitOf(v))).querySelector('.unit');
             });
             chainEnter(vars.map(function (v) { return inputs[v.id]; }));
           }).catch(function (e) { notify('Gagal memuat metode: ' + e.message, 'error'); });
@@ -1486,7 +1520,7 @@
           var full = KDStore.fullName(name, sub);
           var values = {}, wrong = [];
           KDFiles.locationVars(method).forEach(function (v) {
-            var n = readNum(inputs[v.id].value);
+            var n = readNum(KDFiles.convert(inputs[v.id].value, unitOf(v), 'cm'));
             inputs[v.id].classList.toggle('invalid', !n);
             if (!n) wrong.push(v); else values[v.id] = n;
           });
@@ -1499,7 +1533,7 @@
           }
 
           // ganti nama: riwayat pengukuran ikut ke nama baru
-          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub }, existing ? editName : null).then(function (free) {
+          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, units: KDFiles.readUnits(units) }, existing ? editName : null).then(function (free) {
             if (!free) {
               (sub ? subInput : nameInput).classList.add('invalid');
               return notify('"' + full + '" sudah ada. Pakai nama atau kode lain.', 'error');
@@ -1549,8 +1583,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.15',
+        version: 'v3.16',
         notes: [
+          'Satuan bisa dipilih per lokasi lewat Ubah lokasi: cm atau m, l/s atau m³/s. Catatan, Excel, dan CSV tetap cm dan l/s',
           'Tampilan baru: tab Lokasi, Hitung cepat, dan Data di bawah layar, dengan pencarian lokasi dan ikon',
           'Satu bangunan bisa punya beberapa sub-lokasi (ka, ki, tg, dan lainnya), ditambah lewat Ubah lokasi. Debit tiap sub-lokasi dan jumlahnya terlihat bersama',
           'Koreksi peilschaal miring per lokasi, untuk hulu dan hilir',

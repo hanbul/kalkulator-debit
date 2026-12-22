@@ -37,6 +37,34 @@
   // semua parameter yang mungkin tersimpan, untuk nama dan satuannya
   function allVars(method) { return methodVars(method).concat(GAUGE, RANGE); }
 
+  // satuan per lokasi, hanya untuk mengetik dan menampilkan; yang disimpan dan dihitung tetap cm dan l/s
+  // pilihan pertama = bawaan, tidak ikut disimpan
+  var UNITS = [
+    { id: 'level', label: 'Tinggi air & bukaan', options: ['cm', 'm'] },
+    { id: 'size', label: 'Dimensi bangunan', options: ['cm', 'm'] },
+    { id: 'q', label: 'Debit', options: ['l/s', 'm³/s'] }
+  ];
+  function readUnits(u) {
+    var o = {};
+    UNITS.forEach(function (x) { if (u && x.options.indexOf(u[x.id]) > 0) o[x.id] = u[x.id]; });
+    return Object.keys(o).length ? o : undefined;
+  }
+  // h0 = bacaan peilschaal, jadi ikut satuan tinggi air
+  function varUnit(method, v, units) {
+    if (v.unit !== 'cm') return v.unit || '';
+    var size = v.id !== 'h0' && method.variables.static.some(function (s) { return s.id === v.id; });
+    return units && units[size ? 'size' : 'level'] || 'cm';
+  }
+  // teks angka antar satuan; selain cm <-> m dikembalikan apa adanya. toPrecision membuang sisa pembulatan komputer
+  function convert(text, from, to) {
+    var n = readNum(text), toCm = from === 'm' && to === 'cm', toM = from === 'cm' && to === 'm';
+    if (!n || !(toCm || toM)) return text;
+    return String(parseFloat((toCm ? n * 100 : n / 100).toPrecision(12)));
+  }
+  function unitsText(units) {
+    return UNITS.map(function (x) { return x.label.toLowerCase() + ' ' + (units && units[x.id] || x.options[0]); }).join(', ');
+  }
+
   // Bacaan disimpan apa adanya; yang masuk rumus = (bacaan − titik nol) ÷ √(1 + m²),
   // karena peilschaal miring menunjukkan panjang di sepanjang lereng.
   // Hilir di bawah titik nol dianggap 0 (tidak menahan aliran).
@@ -53,12 +81,13 @@
   }
   function run(method, values) { return root.MethodEngine.run(method, corrected(values)); }
   // "Setelah koreksi peilschaal: hulu 40 cm, hilir 12 cm"; '' bila tidak ada koreksi
-  function gaugeText(values) {
+  function gaugeText(values, units) {
+    var unit = units && units.level || 'cm';
     var real = corrected(values);
     var list = ['h1', 'h2'].filter(function (id) {
       return values[id] !== undefined && (parseFloat(values[id + '_nol']) || parseFloat(values[id + '_miring']));
     }).map(function (id) {
-      return (id === 'h1' ? 'hulu ' : 'hilir ') + String(Math.round(real[id] * 100) / 100).replace('.', ',') + ' cm';
+      return (id === 'h1' ? 'hulu ' : 'hilir ') + String(convert(Math.round(real[id] * 100) / 100, 'cm', unit)).replace('.', ',') + ' ' + unit;
     });
     return list.length ? 'Setelah koreksi peilschaal: ' + list.join(', ') : '';
   }
@@ -76,13 +105,14 @@
     return o;
   }
   // teks peringatan bila bacaan h1 di luar batas lokasi; '' bila wajar
-  function rangeWarning(method, locValues, values) {
+  function rangeWarning(method, locValues, values, units) {
     var h1 = method.variables.dynamic.filter(function (v) { return v.id === 'h1'; })[0], limits = withDefaults(locValues);
     if (!h1) return '';
     var n = parseFloat(values.h1);
     if (n >= parseFloat(limits.h1_min) && n <= parseFloat(limits.h1_max)) return '';
-    function show(v) { return String(v).replace('.', ','); }
-    return h1.label + ' ' + show(values.h1) + ' cm di luar batas wajar lokasi ini (' + show(limits.h1_min) + ' s.d. ' + show(limits.h1_max) + ' cm). Periksa bacaan dan satuannya.';
+    var unit = units && units.level || 'cm';
+    function show(v) { return String(convert(v, 'cm', unit)).replace('.', ','); }
+    return h1.label + ' ' + show(values.h1) + ' ' + unit + ' di luar batas wajar lokasi ini (' + show(limits.h1_min) + ' s.d. ' + show(limits.h1_max) + ' ' + unit + '). Periksa bacaan dan satuannya.';
   }
 
   // teks angka bertitik yang rapi: ".5" -> "0.5", "5." -> "5"
@@ -274,7 +304,7 @@
         format: 'kalkulator-debit', version: 1, created: new Date().toISOString(),
         from: options.from || '', to: options.to || '',
         locations: Object.keys(data.locations).map(function (name) {
-          return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub };
+          return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub, units: data.locations[name].units };
         }),
         measurements: rows,
         photos: photos.map(function (p) { return { id: p.id, type: p.type, file: photoFile(p.id) }; })
@@ -394,6 +424,7 @@
         }
         var loc = { name: l.name, method: l.method, values: values };
         if (typeof l.sub === 'string' && l.sub && l.name.length > l.sub.length + 1 && l.name.slice(-l.sub.length - 1) === ' ' + l.sub) loc.sub = l.sub;
+        if (readUnits(l.units)) loc.units = readUnits(l.units);
         out.locations.push(loc);
       });
 
@@ -490,13 +521,14 @@
       if (error) return { name: name, error: error };
       var loc = { name: name, method: m.id, values: values };
       if (sub) loc.sub = sub;
+      if (locs && locs[name] && locs[name].units) loc.units = locs[name].units; // satuan tampilan tidak ada di CSV
       return loc;
     });
   }
 
   function sameLocation(a, b) {
     var va = withDefaults(a.values), vb = withDefaults(b.values), ka = Object.keys(va);
-    return a.method === b.method && (a.sub || '') === (b.sub || '') && ka.length === Object.keys(vb).length && ka.every(function (k) {
+    return a.method === b.method && (a.sub || '') === (b.sub || '') && unitsText(a.units) === unitsText(b.units) && ka.length === Object.keys(vb).length && ka.every(function (k) {
       return readNum(va[k]) === readNum(vb[k]) || parseFloat(va[k]) === parseFloat(vb[k]);
     });
   }
@@ -504,6 +536,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
+    units: UNITS, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);
