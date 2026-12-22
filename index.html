@@ -1332,16 +1332,29 @@
         var noteLines = notes.appendChild(el('div'));
         form.appendChild(notes);
 
-        // bacaan yang belum dicatat bertahan bila aplikasi tertutup (paling lama 30 menit)
+        // bacaan yang belum dicatat bertahan bila aplikasi tertutup atau pindah sub-lokasi
+        // (paling lama 30 menit); kd-draft = { kunci layar: { t, v } }
         var draftKey = method.id + '|' + (locName || '') + (units.level ? '|' + units.level : '');
-        var draft = storageGet('kd-draft');
-        if (draft && draft.k === draftKey && Date.now() - draft.t < 30 * 60 * 1000) {
-          dynamicVars.forEach(function (v) { inputs[v.id].value = draft.v[v.id] || ''; });
+        function drafts() {
+          var saved = storageGet('kd-draft') || {}, fresh = {};
+          if (saved.k) { var one = saved; saved = {}; saved[one.k] = one; } // bentuk sebelum v3.20
+          Object.keys(saved).forEach(function (k) {
+            if (Date.now() - saved[k].t < 30 * 60 * 1000) fresh[k] = saved[k];
+          });
+          return fresh;
         }
+        var draft = drafts()[draftKey];
+        if (draft) dynamicVars.forEach(function (v) { inputs[v.id].value = draft.v[v.id] || ''; });
         function saveDraft() {
-          var v = {};
+          var all = drafts(), v = {};
           dynamicVars.forEach(function (d) { v[d.id] = inputs[d.id].value; });
-          storageSet('kd-draft', { k: draftKey, t: Date.now(), v: v });
+          all[draftKey] = { t: Date.now(), v: v };
+          storageSet('kd-draft', all);
+        }
+        function dropDraft() {
+          var all = drafts();
+          delete all[draftKey];
+          storageSet('kd-draft', all);
         }
 
         var current = null;  // { res, values } bila hasil sah
@@ -1448,7 +1461,7 @@
           busy = true;
           KDStore.addMeasurement(entry).then(function () {
             recorded = { sig: sig, at: Date.now(), id: entry.id };
-            storageSet('kd-draft', null);
+            dropDraft();
             drawSiblings();
             notify('Tercatat' + (locName ? ' di ' + locName : '') + ': ' + showQ(entry.ls), 'ok', 'Batalkan', cancelRecord);
           }, function (e) {
@@ -1711,8 +1724,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.19',
+        version: 'v3.20',
         notes: [
+          'Isian yang belum dicatat tidak lagi hilang saat pindah ke sub-lokasi lain',
           'Pintu sorong: pintu tertutup (bukaan 0) bisa dicatat dengan debit 0',
           'Jeda waktu ukur antar sub-lokasi bisa diatur per bangunan lewat Ubah lokasi (awalnya 60 menit)',
           'Riwayat per lokasi: grafik debit terhadap waktu di atas tabel catatan, dibuka dari menu ⋮ di layar ukur. Catatan bisa disaring per sub-lokasi dan waktu',
