@@ -153,6 +153,7 @@
     .chart { background: var(--white); padding: 10px 12px; border-bottom: 1px solid #ddd; }
     .chart svg { display: block; width: 100%; height: auto; }
     .chart text { font-size: 12px; fill: var(--muted); }
+    .chart .axis { font-weight: 700; }
     .chart .grid { stroke: #ddd; }
     .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
     .chart .dot { fill: var(--accent); stroke: var(--white); }
@@ -866,7 +867,7 @@
 
       // grafik debit (l/s) terhadap waktu untuk satu titik ukur; rows: terbaru dulu
       function drawChart(box, rows) {
-        var W = 360, H = 170, LEFT = 44, RIGHT = 348, TOP = 12, BOTTOM = 146;
+        var W = 360, H = 186, LEFT = 44, RIGHT = 348, TOP = 28, BOTTOM = 162;
         rows = rows.filter(function (r) { return typeof r.ls === 'number'; }).reverse();
         if (!rows.length) return;
         var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
@@ -891,6 +892,8 @@
           draw('text', { x: LEFT - 6, y: yOf(i * step) + 4, 'text-anchor': 'end' }, showNum(+(i * step).toPrecision(6)));
         }
 
+        draw('text', { x: 0, y: 12, class: 'axis' }, 'Debit (l/s)');
+
         // jarak mendatar sesuai waktu sebenarnya
         var first = +new Date(rows[0].t), last = +new Date(rows[rows.length - 1].t);
         var points = rows.map(function (r) {
@@ -913,7 +916,7 @@
         });
 
         box.appendChild(svg);
-        var text = box.appendChild(el('div', 'chart-text', 'Debit dalam l/s. Ketuk titik untuk melihat angkanya.'));
+        var text = box.appendChild(el('div', 'chart-text', 'Ketuk titik untuk melihat angkanya.'));
         if (rows.some(hasWarning)) box.appendChild(el('div', 'chart-text warn-text', '▲ Ada peringatan'));
         var ring = draw('circle', { r: 8, class: 'picked', visibility: 'hidden' });
         svg.addEventListener('click', function (e) {
@@ -1724,8 +1727,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.20',
+        version: 'v3.21',
         notes: [
+          'Grafik debit: judul sumbu "Debit (l/s)"',
           'Isian yang belum dicatat tidak lagi hilang saat pindah ke sub-lokasi lain',
           'Pintu sorong: pintu tertutup (bukaan 0) bisa dicatat dengan debit 0',
           'Jeda waktu ukur antar sub-lokasi bisa diatur per bangunan lewat Ubah lokasi (awalnya 60 menit)',
