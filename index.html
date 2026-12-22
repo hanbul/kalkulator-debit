@@ -50,7 +50,7 @@
     .result-value { font-size: clamp(48px, 15vw, 64px); font-weight: 700; letter-spacing: -1px; }
     .result-unit { font-size: 20px; padding-top: 6px; }
 
-    .form { padding: 14px 16px; display: grid; gap: 12px; align-content: start; }
+    .form { padding: 14px 16px; display: grid; gap: 12px; align-content: start; grid-auto-rows: max-content; }
     .row { display: grid; grid-template-columns: minmax(0, 1fr) 116px 40px; gap: 10px; align-items: center; }
     .label { font-size: 17px; line-height: 1.25; }
     .hint { display: block; font-size: 14px; color: var(--muted); margin-top: 2px; }
@@ -1202,7 +1202,8 @@
           return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
         }).concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–'))
           .concat(KDFiles.unitsText(from.units) === KDFiles.unitsText(to.units) ? [] : 'satuan: ' + KDFiles.unitsText(to.units))
-          .concat((from.gap || KDStore.GAP) === (to.gap || KDStore.GAP) ? [] : 'jeda waktu ukur ' + showNum(from.gap || KDStore.GAP) + ' → ' + showNum(to.gap || KDStore.GAP) + ' menit').join(', ');
+          .concat((from.gap || KDStore.GAP) === (to.gap || KDStore.GAP) ? [] : 'jeda waktu ukur ' + showNum(from.gap || KDStore.GAP) + ' → ' + showNum(to.gap || KDStore.GAP) + ' menit')
+          .concat(!from.sharedH1 === !to.sharedH1 ? [] : 'bacaan hulu bersama: ' + (to.sharedH1 ? 'aktif' : 'mati')).join(', ');
       }
 
       function previewBackup(methods, data, b) {
@@ -1348,7 +1349,28 @@
           var input = inputs[v.id] = numberInput('var-' + v.id, '');
           var old = previous && previous.in[v.id];
           form.appendChild(row(v, input, old !== undefined && old !== null && old !== '' ? 'terakhir ' + shown(v, old) : '', unitOf(v)));
+          if (v.id === 'h1') offerSharedH1(v, input);
         });
+        // bacaan hulu sub-lokasi lain, hanya ditawarkan: petugas yang mengetuk untuk memakainya
+        var offer = null;
+        function offerSharedH1(v, input) {
+          if (points.length < 2 || !points.some(function (n) { return locs[n].sharedH1; })) return;
+          var spot = form.appendChild(el('div'));
+          spot.hidden = true;
+          lastOf(points.filter(function (n) { return n !== locName; })).then(function (lasts) {
+            var from = Object.keys(lasts).map(function (n) { return lasts[n]; })
+              .filter(function (r) { return r.in.h1 && Date.now() - new Date(r.t) <= gapOf(points, locs) * 60 * 1000; })
+              .sort(function (a, b) { return a.t < b.t ? 1 : -1; })[0];
+            if (!from) return;
+            var minutes = Math.max(0, Math.round((Date.now() - new Date(from.t)) / 60000)), value = shown(v, from.in.h1);
+            spot.appendChild(button('action secondary', 'Pakai hulu ' + value + ' ' + unitOf(v) + ' dari ' + subLabel(locs[from.loc]) + ' (' + (minutes ? minutes + ' menit lalu' : 'baru saja') + ')', function () {
+              input.value = value;
+              input.dispatchEvent(new Event('input'));
+            }));
+            offer = spot;
+            offer.hidden = input.value !== '';
+          }).catch(function () { /* hanya pelengkap: layar ukur tetap jalan */ });
+        }
         if (staticVars.length) {
           form.appendChild(el('div', 'section-label', locName ? 'Dimensi lokasi (ubah lewat menu ⋮)' : 'Dimensi'));
           var zeros = KDFiles.gaugeVars(method).filter(function (z) { return locName && parseFloat(savedStatic[z.id]); });
@@ -1431,6 +1453,7 @@
                 : { text: typeof res.flowType === 'string' ? res.flowType : 'Siap dicatat', kind: '' };
             }
           }
+          if (offer) offer.hidden = inputs.h1.value !== '';
           notify(message.text, message.kind);
           $('resultValue').textContent = current ? showNum(round(res[main.value], main.decimals !== undefined ? main.decimals : 2)) : '----';
           noteLines.textContent = '';
@@ -1588,10 +1611,17 @@
         }
 
         // pengaturan bangunan: hanya berguna bila ada beberapa sub-lokasi
-        var gapInput = null;
+        var gapInput = null, sharedInput = null;
         if (others.length) {
           gapInput = numberInput('loc-gap', gapOf(others.concat(existing ? editName : []), locs));
           form.appendChild(row({ label: 'Jeda waktu ukur' }, gapInput, 'Debit sub-lokasi dijumlahkan bila waktu ukurnya tidak berbeda lebih dari ini. Berlaku untuk semua sub-lokasi.', 'menit'));
+          var shared = form.appendChild(el('label', 'check-row'));
+          sharedInput = shared.appendChild(el('input'));
+          sharedInput.type = 'checkbox';
+          sharedInput.id = 'loc-shared';
+          sharedInput.checked = others.concat(existing ? editName : []).some(function (n) { return locs[n].sharedH1; });
+          var sharedText = shared.appendChild(el('span', '', 'Peilschaal hulu dipakai bersama'));
+          sharedText.appendChild(el('span', 'hint', 'Bacaan hulu dari satu sub-lokasi ditawarkan di sub-lokasi lain selama masih dalam jeda waktu ukur. Aktifkan hanya bila semuanya membaca peilschaal hulu yang sama.'));
         }
 
         var select = el('select', 'field wide');
@@ -1713,7 +1743,7 @@
           }
 
           // ganti nama: riwayat pengukuran ikut ke nama baru
-          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, units: KDFiles.readUnits(units), gap: gap }, existing ? editName : null).then(function (free) {
+          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, units: KDFiles.readUnits(units), gap: gap, sharedH1: sharedInput ? sharedInput.checked : existing ? existing.sharedH1 : undefined }, existing ? editName : null).then(function (free) {
             if (!free) {
               (sub ? subInput : nameInput).classList.add('invalid');
               return notify('"' + full + '" sudah ada. Pakai nama atau kode lain.', 'error');
@@ -1763,8 +1793,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.24',
+        version: 'v3.25',
         notes: [
+          'Peilschaal hulu bisa dipakai bersama dalam satu bangunan (atur lewat Ubah lokasi): bacaan hulu yang baru dicatat ditawarkan di sub-lokasi lain',
           'Isian kemiringan peilschaal lebih jelas: perbandingan 1 : angka, tanpa satuan',
           'Urutan lokasi bisa dibalik: ketuk lagi pilihan urutan yang sedang dipakai',
           'Menu ⋮ di samping kotak cari: tambah lokasi, urutkan menurut nama atau waktu pengisian, sematkan. Hitung cepat juga punya kotak cari',

@@ -129,6 +129,7 @@
         if (r.sub) o[r.name].sub = r.sub;
         if (r.units) o[r.name].units = r.units;
         if (r.gap) o[r.name].gap = r.gap;
+        if (r.sharedH1) o[r.name].sharedH1 = true;
       });
       return o;
     });
@@ -163,7 +164,7 @@
 
   // base: nama bangunan; loc.sub: kode sub-lokasi; oldName: nama lengkap sebelum diubah.
   // Riwayat pengukuran ikut ke nama baru. Nama bangunan diganti untuk semua sub-lokasinya.
-  // loc.gap (bila diisi) berlaku untuk seluruh bangunan.
+  // loc.gap dan loc.sharedH1 (bila diisi) berlaku untuk seluruh bangunan.
   // Hasil false bila nama sudah dipakai lokasi lain.
   function saveLocation(base, loc, oldName) {
     return transact(['locations', 'measurements', 'meta'], 'readwrite', function (tx, set) {
@@ -173,9 +174,11 @@
         if (from.sub) row.sub = from.sub;
         if (from.units && Object.keys(from.units).length) row.units = from.units;
         setGap(row, loc.gap || from.gap);
+        setShared(row, loc.sharedH1 === undefined ? from.sharedH1 : loc.sharedH1);
         return { from: to, row: row };
       }
       function setGap(row, gap) { if (gap && gap !== GAP) row.gap = gap; else delete row.gap; }
+      function setShared(row, on) { if (on) row.sharedH1 = true; else delete row.sharedH1; }
       ls.getAll().onsuccess = function (e) {
         var rows = e.target.result;
         var old = oldName ? rows.filter(function (r) { return r.name === oldName; })[0] : null;
@@ -191,9 +194,10 @@
         set(true);
         moves.forEach(function (m) { if (m.from) ls.delete(m.from); });
         moves.forEach(function (m) { ls.put(m.row); });
-        if (loc.gap) rows.forEach(function (r) {
+        if (loc.gap || loc.sharedH1 !== undefined) rows.forEach(function (r) {
           if (froms.indexOf(r.name) >= 0 || building(r.name, r.sub) !== base) return;
-          setGap(r, loc.gap);
+          if (loc.gap) setGap(r, loc.gap);
+          if (loc.sharedH1 !== undefined) setShared(r, loc.sharedH1);
           ls.put(r);
         });
         if (oldBase !== base) {
