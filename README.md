@@ -17,6 +17,8 @@ calculation method is a YAML file based on published literature/standards.
 | Debit umum Q = C·(h1−h0)^a | `methods/debit-umum.yaml` | kalibrasi lokasi |
 | Tabel h–Q | `methods/tabel-hq.yaml` | tabel milik lokasi |
 | Tabel hulu–hilir, misalnya flume | `methods/tabel-h1-h2.yaml` | tabel milik lokasi |
+| Current meter (mid-section dan mean-section) | `methods/current-meter.yaml` | SNI 8066:2015, USBR Water Measurement Manual |
+| Pelampung permukaan | `methods/pelampung.yaml` | SNI 8066:2015, USBR Water Measurement Manual |
 
 ## Fitur
 
