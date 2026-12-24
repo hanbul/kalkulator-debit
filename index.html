@@ -1336,13 +1336,16 @@
           });
           return;
         }
-        var tool = KDFiles.toolOf(s);
-        if (tool) line('Alat', (tool.name || 'Tanpa nama') + (tool.type ? ', ' + tool.type.toLowerCase() : '') + (tool.date ? ', kalibrasi ' + dateText(tool.date) : ''));
-        if (tool && tool.cal) line('Kalibrasi bacaan', lineText(tool.cal, 'bacaan'));
-        if (tool && tool.meter) tool.meter.ranges.forEach(function (x) { line('Rumus alat' + (x.to ? ', n sampai ' + showNum(x.to) : ''), lineText(x, 'n')); });
+        var tools = s.tools || [KDFiles.toolOf(s)].filter(Boolean);
+        function toolName(t) { return t.name || (t.meter ? 'Tanpa nama' : 'Tanpa alat'); }
+        tools.forEach(function (tool, i) {
+          line(i ? 'Alat lain' : tools.length > 1 ? 'Alat utama' : 'Alat', toolName(tool) + (tool.type ? ', ' + tool.type.toLowerCase() : '') + (tool.date ? ', kalibrasi ' + dateText(tool.date) : ''));
+          if (tool.cal) line('Kalibrasi bacaan', lineText(tool.cal, 'bacaan'));
+          if (tool.meter) tool.meter.ranges.forEach(function (x) { line('Rumus alat' + (x.to ? ', n sampai ' + showNum(x.to) : ''), lineText(x, 'n')); });
+        });
         s.pts.forEach(function (p, i) {
           var edge = i === 0 || i === s.pts.length - 1;
-          line((edge ? 'Tepi ' : p.v ? 'Titik ' : 'Profil ') + showNum(p.x) + '\u00a0m', 'd\u00a0' + showNum(p.d) + '\u00a0m' + (p.v ? ', v\u00a0' + showNum(round(KDFiles.verticalSpeed(p.v, tool), 3)) + '\u00a0m/s' : !p.e ? '' : p.e.v !== undefined ? ', v\u00a0' + showNum(p.e.v) + '\u00a0m/s' : ', dinding m\u00a0=\u00a0' + showNum(p.e.m)));
+          line((edge ? 'Tepi ' : p.v ? 'Titik ' : 'Profil ') + showNum(p.x) + '\u00a0m', 'd\u00a0' + showNum(p.d) + '\u00a0m' + (p.v ? ', v\u00a0' + showNum(round(KDFiles.verticalSpeed(p.v, KDFiles.pointTool(s, p)), 3)) + '\u00a0m/s' + (p.t ? ', alat ' + toolName(s.tools[p.t]) : '') : !p.e ? '' : p.e.v !== undefined ? ', v\u00a0' + showNum(p.e.v) + '\u00a0m/s' : ', dinding m\u00a0=\u00a0' + showNum(p.e.m)));
         });
       }
 
@@ -1820,9 +1823,13 @@
       // keep: sedang mengukur, bukan mengoreksi catatan. tools: daftar alat; toolId: alat bawaannya
       function meterEditor(change, keep, tools, toolId) {
         var ed = { state: null };
-        // state.tool = salinan alat yang dipakai, null = tanpa alat (isi m/s)
+        // state.tool = salinan alat utama, null = tanpa alat (isi m/s); tool di titik = salinan alat lain, hanya untuk titik itu
         function toolAt(id) { return tools.filter(function (t) { return t.id === id; })[0] || null; }
-        function turns() { return !!(ed.state.tool && ed.state.tool.meter); }
+        function toolFor(p) { return p.tool || ed.state.tool; }
+        function toolName(t) { return (t.name || 'Tanpa nama') + (t.meter ? ' · putaran' : ' · m/s'); }
+        function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+        function isOther(p) { return !!p.tool && !same(p.tool, ed.state.tool); }
+        function turns(p) { return !!(toolFor(p) && toolFor(p).meter); }
         function clean(v) { var n = readNum(v); return n === null ? v : n; } // yang salah ketik dibiarkan, ditolak oleh hitungan
         // edge, ev: hanya untuk tepi; edge '' = ikut pengaturan
         function newPoint(profile) { return { x: '', d: '', how: '', edge: '', ev: '', profile: !!profile, v: { d2: newReading(), d6: newReading(), d8: newReading() } }; }
@@ -1839,11 +1846,11 @@
         function byX(a, b) { return (parseFloat(readNum(a.x)) - parseFloat(readNum(b.x))) || 0; }
         function readings(p) {
           var v = {};
-          READINGS[howOf(p)].forEach(function (id) { v[id] = turns() ? [clean(p.v[id].n), clean(p.v[id].t)] : [clean(p.v[id].v)]; });
+          READINGS[howOf(p)].forEach(function (id) { v[id] = turns(p) ? [clean(p.v[id].n), clean(p.v[id].t)] : [clean(p.v[id].v)]; });
           return v;
         }
         function speedOf(p) {
-          var tool = ed.state.tool;
+          var tool = toolFor(p);
           return tool && KDFiles.toolProblem(tool) ? NaN : KDFiles.verticalSpeed(readings(p), tool);
         }
         // urut menurut jarak, tepi di ujung-ujungnya
@@ -1863,6 +1870,7 @@
           // draf memakai isi alat yang terbaru; alat yang sudah dihapus tetap memakai salinannya
           s.tool = s.tool === undefined ? toolAt(toolId) : s.tool && toolAt(s.tool.id) || s.tool;
           s.pts.concat(s.edges).forEach(function (p) {
+            p.tool = p.tool && toolAt(p.tool.id) || p.tool;
             ['x', 'd'].forEach(function (id) { p[id] = showNum(KDFiles.convert(p[id], s.dist || 'm', dist)); });
           });
           ['a', 'z'].forEach(function (id) { s.wl[id] = showNum(KDFiles.convert(s.wl[id], s.dist || 'm', dist)); });
@@ -1889,6 +1897,7 @@
               o.edge = p.e.v !== undefined ? 'v' : p.e.m;
               o.ev = showNum(p.e.v || '');
             }
+            if (p.t) o.tool = s.tools[p.t];
             if (ids.length) o.how = String(ids.length);
             ids.forEach(function (id) {
               if (p.v[id].length > 1) {
@@ -1898,17 +1907,25 @@
             });
             return o;
           });
-          ed.state = { way: s.way, edge: '0', dist: 'm', edges: [pts.shift(), pts.pop()], pts: pts, tool: KDFiles.toolOf(s) };
+          var main = KDFiles.toolOf(s);
+          ed.state = { way: s.way, edge: '0', dist: 'm', edges: [pts.shift(), pts.pop()], pts: pts, tool: main && (main.name || main.meter) ? main : null };
         };
         ed.survey = function () {
-          var s = { way: ed.state.way };
-          if (ed.state.tool) s.tools = [ed.state.tool];
-          s.pts = ed.order().map(function (p) {
+          var s = { way: ed.state.way }, used = [ed.state.tool || { name: '' }];
+          var pts = ed.order().map(function (p) {
             var o = { x: inM(p.x), d: inM(p.d) }, e = isEdge(p) ? edgeOf(p) : '0';
             if (e !== '0') o.e = e === 'v' ? { v: clean(p.ev) } : { m: e };
-            if (!isEdge(p) && !p.profile) o.v = readings(p);
+            if (!isEdge(p) && !p.profile) {
+              o.v = readings(p);
+              if (isOther(p)) {
+                if (!used.some(function (t) { return same(t, p.tool); })) used.push(p.tool);
+                o.t = used.map(function (t) { return same(t, p.tool); }).indexOf(true);
+              }
+            }
             return o;
           });
+          if (ed.state.tool || used.length > 1) s.tools = used;
+          s.pts = pts;
           return s;
         };
 
@@ -2031,8 +2048,7 @@
             box.appendChild(el('div', 'empty', (ed.state.way === 'mean' ? 'Mean-section' : 'Mid-section') + '. Ubah lewat menu ⋮.')).id = 'survey-set';
           } else choice('survey-way', 'Cara hitung', [['mid', 'Mid-section'], ['mean', 'Mean-section']], ed.state.way, function (v) { ed.state.way = v; });
           // salinan yang isinya berbeda dari daftar (catatan lama, atau alatnya sudah dihapus) tetap bisa dipilih
-          var used = ed.state.tool, current = used && toolAt(used.id), copy = used && JSON.stringify(used) !== JSON.stringify(current);
-          function toolName(t) { return (t.name || 'Tanpa nama') + (t.meter ? ' · putaran' : ' · m/s'); }
+          var used = ed.state.tool, current = used && toolAt(used.id), copy = used && !same(used, current);
           choice('survey-tool', 'Alat', [['', 'Tanpa alat (isi m/s)']].concat(copy ? [['salinan', toolName(used) + (keep ? '' : ' (saat dicatat)')]] : [],
             tools.map(function (t) { return [t.id, toolName(t)]; }), keep ? [['kelola', 'Kelola daftar alat…']] : []), copy ? 'salinan' : used ? used.id : '', function (id) {
             if (id === 'kelola') return void (location.href = '?alat=1&from=' + encodeURIComponent(location.search));
@@ -2055,14 +2071,21 @@
             return e;
           }
           line('div', 'point head', ['Titik', 'Jarak (' + ed.state.dist + ')', 'Dalam (' + ed.state.dist + ')', 'v (m/s)']);
-          var n = 0;
+          var n = 0, others = []; // others: { tool, at: [nomor titik] }
           ed.order().forEach(function (p, i) {
             var e = isEdge(p) && edgeOf(p);
-            var speed = e ? (e === 'v' ? p.ev || '…' : e === '0' ? '0' : 'dinding') : p.profile ? 'profil' : speedOf(p) >= 0 ? showNum(round(speedOf(p), 3)) : '…';
-            var row = line('button', 'point' + (i === at ? ' invalid' : ''), [isEdge(p) ? 'Tepi' : p.profile ? '–' : String(++n), p.x || '…', p.d || '…', speed]);
+            var speed = e ? (e === 'v' ? p.ev || '…' : e === '0' ? '0' : 'dinding') : p.profile ? 'profil' : speedOf(p) >= 0 ? showNum(round(speedOf(p), 3)) : '…', no = isEdge(p) ? 'Tepi' : p.profile ? '–' : String(++n);
+            if (!isEdge(p) && !p.profile && isOther(p)) {
+              speed += '*';
+              var group = others.filter(function (g) { return same(g.tool, p.tool); })[0];
+              if (!group) others.push(group = { tool: p.tool, at: [] });
+              group.at.push(no);
+            }
+            var row = line('button', 'point' + (i === at ? ' invalid' : ''), [no, p.x || '…', p.d || '…', speed]);
             row.type = 'button';
             row.addEventListener('click', function () { open(p); });
           });
+          if (others.length) box.appendChild(el('div', 'empty', '* Alat lain: ' + others.map(function (g) { return (g.tool.name || 'Tanpa nama') + ' di titik ' + g.at.join(', '); }).join('; ') + '.')).id = 'other-tools';
           var adds = box.appendChild(el('div', 'point-adds'));
           adds.appendChild(button('action secondary', '+ Titik ukur', function () { open(ed.add()); }));
           if (ed.state.way === 'mean') adds.appendChild(button('action secondary', '+ Titik profil', function () { open(ed.add(true)); }));
@@ -2148,7 +2171,7 @@
             hints = {};
             all = [x, d];
             READINGS[how.value].forEach(function (id) {
-              var spin = turns(), title = showNum(READING_AT[id]) + 'd', line;
+              var spin = turns(p), title = showNum(READING_AT[id]) + 'd', line;
               var cells = (spin ? ['n', 't'] : ['v']).map(function (key) {
                 var input = numberInput('pt-' + id + (spin ? key : ''), p.v[id][key]);
                 all.push(input);
@@ -2180,6 +2203,25 @@
             speeds = box.appendChild(el('div', 'form'));
             speeds.style.padding = '0';
             drawSpeeds();
+            // pengecualian: hanya bila ada alat lain yang bisa dipilih
+            if (tools.length > 1 || isOther(p)) {
+              var main = ed.state.tool, listed = p.tool && toolAt(p.tool.id), toolPick = el('select', 'field wide');
+              toolPick.id = 'pt-tool';
+              [['', 'Sama: ' + (main ? main.name || 'Tanpa nama' : 'tanpa alat')]]
+                .concat(isOther(p) && !same(p.tool, listed) ? [['salinan', toolName(p.tool) + (keep ? '' : ' (saat dicatat)')]] : [],
+                  tools.filter(function (t) { return !main || t.id !== main.id; }).map(function (t) { return [t.id, toolName(t)]; }))
+                .forEach(function (w) { toolPick.appendChild(el('option', '', w[1])).value = w[0]; });
+              toolPick.value = !isOther(p) ? '' : same(p.tool, listed) ? p.tool.id : 'salinan';
+              var before = p.tool, toolLabel = box.appendChild(el('label', ''));
+              toolLabel.appendChild(el('span', 'label', 'Alat di titik ini'));
+              toolLabel.appendChild(toolPick);
+              toolPick.addEventListener('change', function () {
+                p.tool = toolPick.value === 'salinan' ? before : toolAt(toolPick.value) || undefined;
+                drawSpeeds();
+                mark();
+                change();
+              });
+            }
           }
           mark();
           // Enter: ke isian berikutnya, juga setelah jumlah bacaannya berganti
@@ -2193,10 +2235,10 @@
         };
         // keterangan untuk titik yang sedang diisi
         ed.pointNote = function (p) {
-          var same = ed.order().some(function (q) { return q !== p && p.x && clean(q.x) !== '' && parseFloat(clean(q.x)) === parseFloat(clean(p.x)); });
-          if (same) return { text: 'Sudah ada titik lain di jarak ini.', kind: 'warn' };
+          var taken = ed.order().some(function (q) { return q !== p && p.x && clean(q.x) !== '' && parseFloat(clean(q.x)) === parseFloat(clean(p.x)); });
+          if (taken) return { text: 'Sudah ada titik lain di jarak ini.', kind: 'warn' };
           var speed = isEdge(p) || p.profile ? NaN : speedOf(p);
-          return { text: speed >= 0 ? 'Kecepatan rata-rata titik ini ' + showNum(round(speed, 3)) + ' m/s' + (ed.state.tool && ed.state.tool.cal ? ', sudah dikoreksi dengan kalibrasi alat' : '') : 'Tersimpan sebagai draf setiap mengetik.', kind: '' };
+          return { text: speed >= 0 ? 'Kecepatan rata-rata titik ini ' + showNum(round(speed, 3)) + ' m/s' + (toolFor(p) && toolFor(p).cal ? ', sudah dikoreksi dengan kalibrasi alat' : '') : 'Tersimpan sebagai draf setiap mengetik.', kind: '' };
         };
         return ed;
       }
@@ -3346,8 +3388,10 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.54',
+        version: 'v3.55',
         notes: [
+          'Current meter: satu titik bisa memakai alat lain. Pilihannya, Alat di titik ini, muncul di layar titik bila daftar alat berisi dua atau lebih. Titiknya bertanda * di tabel, dan nama alat ikut di lembar Titik ukur',
+          'Pintu sorong: pesan lebih jelas bila muka air hulu dan hilir sama',
           'Current meter dan pelampung: catatan lapangan bisa ditulis di bagian bawah, dan ikut di Excel, CSV, serta cadangan. Jarak titik ukur bisa disalin dari pengukuran sebelumnya di lokasi yang sama, dan kedalaman sebelumnya terlihat sebagai petunjuk. Muka air acuan saat mulai dan selesai wajib diisi',
           'Current meter: daftar alat (menu ⋮ di beranda). Nama, jenis, dan kalibrasi alat cukup diisi sekali, lalu alatnya dipilih di lokasi atau di layar ukur. Alat yang menampilkan m/s bisa punya kalibrasi bacaan. Catatan menyimpan salinan kalibrasinya',
           'Current meter: kecepatan di tepi yang berdinding tegak bisa dianggap 0, memakai pendekatan ISO 748 (dinding kasar atau halus), atau diketik. Cara hitung dan satuan jarak diatur di lokasi, atau di menu ⋮ untuk hitung cepat',

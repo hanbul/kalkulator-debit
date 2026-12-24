@@ -695,6 +695,12 @@
       near('bentuk sebelum v3.53 tetap terbaca', go({ ...s(null, ['80', '40']), tool: 'PR-1', meter: prop.meter }).Q, 0.25 * 0.51);
       log(go(s(em)).flowType.includes('alat EM-1'), 'nama alat di keterangan');
       log(go(s(em, ['0.005'])).message.includes('minus'), 'hasil kalibrasi minus ditolak');
+      // alat berbeda per titik: v = 0,5 (EM-1) dan 0,51 (PR-1), 1/3 lebar masing-masing, tepi 0
+      const two = tools => ({ way: 'mean', tools, pts: [{ x: '0', d: '1' }, { x: '1', d: '1', v: { d6: ['0.5'] } }, { x: '2', d: '1', v: { d6: ['80', '40'] }, t: 1 }, { x: '3', d: '1' }] });
+      near('alat per titik: 0,25 + 0,505 + 0,255', go(two([em, prop])).Q, 1.01);
+      near('alat per titik, utama tanpa alat', go(two([{ name: '' }, prop])).Q, 1.01);
+      log(go(two([em, prop])).flowType.includes('alat EM-1 + PR-1') && go(two([{ name: '' }, prop])).flowType.includes('alat PR-1 (sebagian titik tanpa alat)'), 'kedua alat di keterangan');
+      eq('putaran di titik yang alatnya m/s ditolak', (q => [q.ok, q.at])(go({ ...two([prop, em]) })), [false, 2]);
       log(!go(s(em, ['80', '40'])).ok && !go(s({ name: 'X', cal: { a: '0', b: '0' } })).ok, 'putaran di alat m/s, dan a = 0, ditolak');
 
       const known = { ...methods, 'current-meter@1.0': M }, survey = s(em), q = go(survey);
@@ -703,6 +709,11 @@
       const pack = async d => new Uint8Array(await (await F.backup(d, known, {})).arrayBuffer());
       const back = await F.readBackup(await pack(data), known, {});
       eq('cadangan: alat, lokasi, dan salinan di catatan utuh', [back.tools, back.locations[0].tool, back.measurements[0].survey, back.different, back.skipped], [[em, prop], 'em', survey, 0, []]);
+      const mixed = two([em, prop]), q2 = go(mixed), r2 = { ...r, survey: mixed, Q: q2.Q, ls: q2.litersPerSecond, note: q2.flowType };
+      eq('cadangan: alat per titik utuh', (b => [b.measurements[0].survey, b.different, b.skipped])(await F.readBackup(await pack({ ...data, measurements: [r2] }), known, {})), [mixed, 0, []]);
+      eq('cadangan: titik menunjuk alat yang tidak ada, dilewati', (b => [b.measurements.length, b.skipped.length])(await F.readBackup(await pack({ ...data, measurements: [{ ...r2, survey: { ...mixed, tools: [em] } }] }), known, {})), [0, 1]);
+      const csv = new TextDecoder().decode((await F.unzip(await pack({ ...data, measurements: [r2] })))['titik-ukur.csv']).trim().split('\r\n').map(l => l.split(';'));
+      eq('titik ukur: alat tiap titik', csv.slice(1).map(c => c.length + c[15]), ['16', '16EM-1', '16PR-1', '16']);
       eq('cadangan: catatan lapangan utuh', back.measurements[0].memo, r.memo);
       eq('alat rusak dilewati, lokasi tetap masuk', (b => [b.tools.length, b.skipped.length, b.locations[0].tool])(await F.readBackup(await pack({ ...data, tools: [{ ...em, cal: { a: '0', b: '0' } }, prop] }), known, {})), [1, 1, undefined]);
       await wipe();
@@ -738,7 +749,7 @@
         log(Math.abs(sum(13) - F.run(methods[r.m], {}, r.survey).area) < 0.001, 'titik ukur ' + name + ': jumlah luas = luas basah — ' + sum(13));
       }
       const m = await lines(mean);
-      eq('titik ukur: judul', m[0].slice(4).join(';'), 'jenis;no;jarak_m;dalam_m;posisi;putaran;detik;v_m/s;v_rata_m/s;luas_m2;q (l/s)');
+      eq('titik ukur: judul', m[0].slice(4).join(';'), 'jenis;no;jarak_m;dalam_m;posisi;putaran;detik;v_m/s;v_rata_m/s;luas_m2;q (l/s);alat');
       eq('titik ukur: baris', m.slice(1).map(c => c.slice(4, 13).join(';')), ['tepi;;0;0;;;;;0', 'titik;1;1;1;0.2d;80;40;0.2729;0.1766', 'titik;1;1;1;0.8d;20;40;0.0802;', 'profil;;1.5;1.2;;;;;', 'titik;2;2;0.5;0.6d;0;40;0;0', 'tepi;;3;0;;;;;0']);
       eq('titik ukur: lintasan', (await lines(float)).filter(c => c[4] === 'lintasan').slice(2, 4).map(c => c.slice(4, 13).join(';')), ['lintasan;2;2;;t1;;38;0.5263;0.4', 'lintasan;2;2;;t2;;42;0.4762;']);
 

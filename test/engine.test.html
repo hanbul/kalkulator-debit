@@ -160,6 +160,7 @@
           ['a_gt_limit_low_S_warn', { h1: 100, h2: 10, a: 90, b: 100, cc: 0.6 }],
           ['err_a_gt_h1_low_S', { h1: 100, h2: 10, a: 105, b: 100, cc: 0.6 }],
           ['err_h2_gt_h1', { h1: 50, h2: 60, a: 10, b: 100, cc: 0.6 }],
+          ['err_h2_eq_h1', { h1: 136, h2: 136, a: 100, b: 230, cc: 0.578 }],
           ['comma_decimal', { h1: 100, h2: 10, a: '12,5', b: 100, cc: '0,6' }],
           ['nan_input', { h1: 'abc', h2: 10, a: 20, b: 100, cc: 0.6 }]
         ].forEach(([name, input]) => { if (compare(name, input, method)) log(true, name); });

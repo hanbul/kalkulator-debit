@@ -110,6 +110,9 @@ compute:
   - check: "h2 <= h1"
     invalid: [h2, h1]
     message: "Tinggi air di hilir tidak boleh lebih besar dari tinggi air di hulu."
+  - check: "h2 < h1"
+    invalid: [h2, h1]
+    message: "Muka air hulu dan hilir sama. Debit tidak bisa dihitung."
   # batas transisi orifis/non-orifis: a/h1 <= k(S), S = h2/h1 (Alminagorta & Merkley 2009, DECISIONS.md 0013)
   # k dibatasi 0,83–1 sesuai rentang literatur. Data uji makalah hanya S >= 0,58; di bawah itu
   # dipakai 0,83 (selalu orifis menurut makalah), bukan regresinya (DECISIONS.md 0035)

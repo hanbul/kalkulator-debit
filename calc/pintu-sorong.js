@@ -40,6 +40,7 @@
     if (raw.b <= 0)  return invalid(['b'], 'Lebar pintu harus lebih besar dari 0 cm.');
     if (raw.cc <= 0 || raw.cc >= 1) return invalid(['cc'], 'Koefisien kontraksi (Cc) harus di antara 0 dan 1.');
     if (raw.h2 > raw.h1) return invalid(['h2','h1'], 'Tinggi air di hilir tidak boleh lebih besar dari tinggi air di hulu.');
+    if (raw.h2 === raw.h1) return invalid(['h2','h1'], 'Muka air hulu dan hilir sama. Debit tidak bisa dihitung.');
     if (raw.a > raw.h1)
       return invalid(['a','h1'], 'Bukaan pintu lebih besar dari tinggi air hulu: pintu tidak menyentuh air, rumus debit tidak berlaku.');
     // hanya peringatan: debit tetap dihitung (DECISIONS.md 0036)

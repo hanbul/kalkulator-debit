@@ -209,7 +209,8 @@
     return problem || few || { table: table };
   }
   // ----- metode kecepatan–luas (current meter dan pelampung): isiannya daftar titik, selalu m, m/s, dan detik, disimpan sebagai teks angka
-  // { way: 'mid' | 'mean', tools?: [alat], pts: [{ x, d, v?, e? }] }; tools = salinan alat yang dipakai, sekarang selalu satu
+  // { way: 'mid' | 'mean', tools?: [alat], pts: [{ x, d, v?, e?, t? }] }; tools = salinan alat yang dipakai: [0] alat utama ({ name: '' } = tanpa alat),
+  //   sisanya hanya untuk titik dengan t = urutannya di tools
   //   alat: { id?, name, type?, date?, meter?: { min?, ranges: [{ to?, a, b }] }, cal?: { a, b } }; date = tanggal kalibrasi;
   //   meter = alat putaran; tanpa meter = alat m/s, dan cal (bila ada) mengoreksi angkanya: v = a × bacaan + b
   //   pts pertama dan terakhir = tepi air, kecepatannya 0 kecuali ada e = { v } atau { m }, lihat edgeSpeed. x = jarak dari tepi, d = kedalaman.
@@ -235,6 +236,7 @@
   var TOOL_TYPES = ['Baling-baling', 'Mangkok', 'Elektromagnetik', 'Akustik', 'Lainnya'];
   // tool dan meter terpisah: bentuk sebelum v3.53
   function toolOf(s) { return s.tools ? s.tools[0] : s.tool || s.meter ? { name: s.tool || '', meter: s.meter } : null; }
+  function pointTool(s, p) { return p.t ? s.tools[p.t] : toolOf(s); }
   function toolProblem(tool) {
     if (tool.meter) return meterProblem(tool.meter);
     return tool.cal && (!(num(tool.cal.a) > 0) || isNaN(num(tool.cal.b))) ? 'Kalibrasi bacaan: isi a (lebih dari 0) dan b.' : '';
@@ -317,8 +319,10 @@
     }
     var list = readSection(s.pts, name), last = s.pts.length - 1;
     if (list.problem) return refuse(list.problem, list.at);
-    var odd = [], deep = [], shallow = [], unused = 0, needMeter = false, tool = toolOf(s);
-    if (tool && toolProblem(tool)) return refuse(toolProblem(tool));
+    var odd = [], deep = [], shallow = [], unused = 0, used = [], tools = s.tools || [toolOf(s)];
+    for (var n = 0; n < tools.length; n++) {
+      if (tools[n] && toolProblem(tools[n])) return refuse((tools.length > 1 ? (tools[n].name || 'Tanpa nama') + ': ' : '') + toolProblem(tools[n]));
+    }
     for (var i = 0; i <= last; i++) {
       var v = s.pts[i].v, p = list[i];
       p.i = i;
@@ -329,14 +333,13 @@
       }
       if (i === 0 || i === last) return refuse(name(i) + ': kecepatan di tepi dianggap 0, tidak diisi.', i);
       if (!(p.d > 0)) return refuse(name(i) + ' (' + short(p.x) + ' m): kedalaman titik ukur harus lebih dari 0.', i);
-      if (!needMeter && Object.keys(v).some(function (id) { return v[id].length > 1; })) {
-        needMeter = true;
-        if (!tool || !tool.meter) return refuse('Bacaannya putaran, tetapi alatnya tidak punya rumus putaran.');
-      }
+      var tool = pointTool(s, s.pts[i]), spin = Object.keys(v).some(function (id) { return v[id].length > 1; });
+      if (spin && (!tool || !tool.meter)) return refuse(name(i) + ': bacaannya putaran, tetapi alatnya tidak punya rumus putaran.', i);
+      if (used.indexOf(tool) < 0) used.push(tool);
       p.v = verticalSpeed(v, tool, odd);
       if (p.v < 0 && !Object.keys(v).some(function (id) { return num(v[id][0]) < 0; })) return refuse(name(i) + ' (' + short(p.x) + ' m): kecepatan menurut kalibrasi alat minus. Periksa bacaan dan rumus alat.', i);
       if (!(p.v >= 0) || Object.keys(v).some(function (id) { return num(v[id][0]) < 0; })) {
-        return refuse(name(i) + ' (' + short(p.x) + ' m): isi ' + (needMeter ? 'putaran dan detik' : 'kecepatan') + ', tidak boleh minus.', i);
+        return refuse(name(i) + ' (' + short(p.x) + ' m): isi ' + (spin ? 'putaran dan detik' : 'kecepatan') + ', tidak boleh minus.', i);
       }
       if (p.d > 0.75 && !v.d2) deep.push(p);
       if (p.d < 0.75 && v.d2) shallow.push(p);
@@ -357,7 +360,11 @@
     if (shallow.length) warnings.push('Kedalaman kurang dari 0,75 m sebaiknya diukur di 0,6d: titik ' + places(shallow) + '.');
     if (odd.length) warnings.push('Putaran di luar rentang rumus alat: ' + odd.slice(0, 4).map(function (n) { return short(n, 3); }).join('; ') + ' putaran/detik.');
     if (unused && s.way !== 'mean') warnings.push(unused + ' titik profil tidak dipakai di mid-section.');
-    return surveyResult(Q, area, WAYS[s.way] + ', ' + measured + ' titik ukur' + (tool && tool.name ? ', alat ' + tool.name : '') + edgeText(s, list), warnings, parts, list);
+    return surveyResult(Q, area, WAYS[s.way] + ', ' + measured + ' titik ukur' + toolsText(used) + edgeText(s, list), warnings, parts, list);
+  }
+  function toolsText(used) {
+    var names = used.filter(function (t) { return t && t.name; }).map(function (t) { return t.name; });
+    return names.length ? ', alat ' + names.join(' + ') + (names.length < used.length ? ' (sebagian titik tanpa alat)' : '') : '';
   }
   function edgeText(s, list) {
     var last = list.length - 1, texts = [0, last].map(function (i) {
@@ -435,13 +442,17 @@
   function readMeterSurvey(s) {
     if (!Object.prototype.hasOwnProperty.call(WAYS, s.way)) return null;
     var out = { way: s.way };
-    if (toolOf(s)) out.tools = listOf([toolOf(s)], 1, readTool);
+    if (toolOf(s)) out.tools = listOf(s.tools || [toolOf(s)], MAX_POINTS, readTool);
     out.pts = listOf(s.pts, MAX_POINTS, function (p) {
       var o = readPoint(p);
       if (p.e) o.e = p.e.v !== undefined ? { v: need(p.e.v) } : { m: need(p.e.m) };
       if (p.v) {
         o.v = {};
         ['d2', 'd6', 'd8'].forEach(function (id) { if (p.v[id]) o.v[id] = listOf(p.v[id], 2, need); });
+      }
+      if (p.t !== undefined) {
+        if (!p.v || !(p.t > 0) || !out.tools || !out.tools[p.t]) throw new Error('alat tidak ada');
+        o.t = p.t;
       }
       return o;
     });
@@ -627,7 +638,7 @@
 
   // ----- titik ukur satu per satu, satu baris per bacaan; hasil titik (v rata-rata, luas, q) hanya di baris bacaan pertamanya
   // mean-section dan pelampung: luas dan q milik bagian dari titik sebelumnya sampai titik ini. Jumlah kolom q = Q.
-  var POINT_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'jenis', 'no', 'jarak_m', 'dalam_m', 'posisi', 'putaran', 'detik', 'v_m/s', 'v_rata_m/s', 'luas_m2', 'q (l/s)'];
+  var POINT_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'jenis', 'no', 'jarak_m', 'dalam_m', 'posisi', 'putaran', 'detik', 'v_m/s', 'v_rata_m/s', 'luas_m2', 'q (l/s)', 'alat'];
   function fine(n) { return parseFloat(n.toFixed(4)); }
   function partCells(v, part) { return [v === undefined ? '' : fine(v), part ? fine(part.area) : '', part ? fine(part.q * 1000) : '']; }
   // readings: [[posisi, putaran, detik, v]]
@@ -637,13 +648,13 @@
   function meterRows(s, res) {
     var n = 0, out = [];
     res.list.forEach(function (p, i) {
-      var v = s.pts[i].v, edge = i === 0 || i === res.list.length - 1;
+      var v = s.pts[i].v, edge = i === 0 || i === res.list.length - 1, tool = pointTool(s, s.pts[i]);
       var readings = ['d2', 'd6', 'd8'].filter(function (id) { return v && v[id]; }).map(function (id) {
         var c = v[id], turns = c.length > 1;
-        return ['0.' + id[1] + 'd', turns ? num(c[0]) : '', turns ? num(c[1]) : '', fine(pointSpeed(c, toolOf(s), []))];
+        return ['0.' + id[1] + 'd', turns ? num(c[0]) : '', turns ? num(c[1]) : '', fine(pointSpeed(c, tool, []))];
       });
       out = out.concat(readingRows([edge ? 'tepi' : v ? 'titik' : 'profil', v ? ++n : '', p.x, p.d], readings,
-        partCells(p.k ? undefined : p.v, res.parts.filter(function (part) { return part.to === p; })[0])));
+        partCells(p.k ? undefined : p.v, res.parts.filter(function (part) { return part.to === p; })[0])).map(function (c) { return c.concat(v && tool && tool.name || ''); }));
     });
     return out;
   }
@@ -663,7 +674,7 @@
       var m = methods[r.m + '@' + r.ver], res = r.survey && m && m.survey ? run(m, {}, r.survey) : { ok: false };
       if (!res.ok) return;
       var start = logRow(r, methods, locs).slice(0, 4);
-      SURVEYS[m.survey].rows(r.survey, res).forEach(function (c) { out.push(start.concat(c)); });
+      SURVEYS[m.survey].rows(r.survey, res).forEach(function (c) { out.push(start.concat(c, c.length < 11 ? '' : [])); }); // pelampung tanpa kolom alat
     });
     return out;
   }
@@ -789,7 +800,7 @@
   function logXlsx(rows, methods, locs) {
     var points = pointRows(rows, methods, locs);
     return xlsx([{ name: 'Pengukuran', header: LOG_HEADER, rows: rows.map(function (r) { return logRow(r, methods, locs); }), widths: [20, 20, 12, 20, 50, 12, 11, 14, 60, 20, 40] }]
-      .concat(points.length ? { name: 'Titik ukur', header: POINT_HEADER, rows: points, widths: [20, 20, 12, 20, 13, 6, 10, 10, 9, 10, 9, 10, 12, 10, 12], plain: true, filter: true } : []));
+      .concat(points.length ? { name: 'Titik ukur', header: POINT_HEADER, rows: points, widths: [20, 20, 12, 20, 13, 6, 10, 10, 9, 10, 9, 10, 12, 10, 12, 18], plain: true, filter: true } : []));
   }
 
   // ----- berkas satu tabel h–Q, selalu cm dan l/s; table kosong = template
@@ -1201,7 +1212,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
-    toolTypes: TOOL_TYPES, toolOf: toolOf, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
+    toolTypes: TOOL_TYPES, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

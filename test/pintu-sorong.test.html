@@ -76,6 +76,9 @@
     checkErr('err_h2_gt_h1', {h1:50,h2:60,a:10,b:100,cc:0.6},
       'Tinggi air di hilir tidak boleh lebih besar dari tinggi air di hulu.', ['h2','h1']);
 
+    checkErr('err_h2_eq_h1', {h1:136,h2:136,a:100,b:230,cc:0.578},
+      'Muka air hulu dan hilir sama. Debit tidak bisa dihitung.', ['h2','h1']);
+
     // comma-decimal parsed identically to period (invariant, no magic number needed)
     (function () {
       const a = PintuSorong.computeDischarge({h1:100,h2:10,a:'12,5',b:100,cc:'0,6'});
