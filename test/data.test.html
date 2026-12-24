@@ -655,6 +655,44 @@
       eq('CSV pelampung', F.logCsv([r], known, {}).split('\r\n')[1].split(';')[4], 'k=0.8|L_m=20|lintasan=3|penampang=2|luas_m2=' + both.area.toFixed(4) + '|v_m/s=' + both.speed.toFixed(4));
     }
 
+    async function testPoints(methods) {
+      const F = KDFiles, known = { ...methods, 'pelampung@1.0': methods.pelampung, 'current-meter@1.0': methods['current-meter'] };
+      const row = (id, m, survey) => { const q = F.run(methods[m], {}, survey); return { id, t: new Date(2026, 11, 24, 9, 0, 0).toISOString(), loc: 'K1', m, ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: q.warnings, read: 'manual', photo: null }; };
+      const pts = [{ x: '0', d: '0' }, { x: '1', d: '1', v: { d2: ['80', '40'], d8: ['20', '40'] } }, { x: '1.5', d: '1.2' }, { x: '2', d: '0.5', v: { d6: ['0', '40'] } }, { x: '3', d: '0' }];
+      const meter = { ranges: [{ to: '0.74', a: '0.1322', b: '0.0141' }, { a: '0.1277', b: '0.0175' }] };
+      const mean = row('a', 'current-meter', { way: 'mean', meter, pts, wl: { a: '1.2', z: '1.25' } });
+      const mid = row('b', 'current-meter', { way: 'mid', meter, pts });
+      const float = row('c', 'pelampung', { k: '0.8', len: '20', secs: [[{ x: '0', d: '1' }, { x: '4', d: '1' }], [{ x: '0', d: '0' }, { x: '2', d: '1' }, { x: '4', d: '0' }]], tracks: [{ x: '1', t: ['40', '40'] }, { x: '2', t: ['38', '42'] }, { x: '3', t: ['40', '40'] }] });
+      const files = async rows => F.unzip(new Uint8Array(await (await F.backup({ locations: {}, measurements: rows, photos: [], tables: {}, own: [] }, known, { noPhotos: true })).arrayBuffer()));
+      const lines = async r => new TextDecoder().decode((await files([r]))['titik-ukur.csv']).trim().split('\r\n').map(l => l.split(';'));
+      for (const [name, r] of [['mean-section', mean], ['mid-section', mid], ['pelampung', float]]) {
+        const all = (await lines(r)).slice(1), sum = i => all.reduce((n, c) => n + (parseFloat(c[i]) || 0), 0);
+        log(Math.abs(sum(14) - r.ls) < 0.001, 'titik ukur ' + name + ': jumlah q = Q — ' + sum(14));
+        log(Math.abs(sum(13) - F.run(methods[r.m], {}, r.survey).area) < 0.001, 'titik ukur ' + name + ': jumlah luas = luas basah — ' + sum(13));
+      }
+      const m = await lines(mean);
+      eq('titik ukur: judul', m[0].slice(4).join(';'), 'jenis;no;jarak_m;dalam_m;posisi;putaran;detik;v_m/s;v_rata_m/s;luas_m2;q (l/s)');
+      eq('titik ukur: baris', m.slice(1).map(c => c.slice(4, 13).join(';')), ['tepi;;0;0;;;;;0', 'titik;1;1;1;0.2d;80;40;0.2729;0.1766', 'titik;1;1;1;0.8d;20;40;0.0802;', 'profil;;1.5;1.2;;;;;', 'titik;2;2;0.5;0.6d;0;40;0;0', 'tepi;;3;0;;;;;0']);
+      eq('titik ukur: lintasan', (await lines(float)).filter(c => c[4] === 'lintasan').slice(2, 4).map(c => c.slice(4, 13).join(';')), ['lintasan;2;2;;t1;;38;0.5263;0.4', 'lintasan;2;2;;t2;;42;0.4762;']);
+
+      const xlsx = async rows => { const z = await F.unzip(new Uint8Array(await F.logXlsx(rows, known, {}).arrayBuffer())); return Object.fromEntries(Object.entries(z).map(([k, v]) => [k, new TextDecoder().decode(v)])); };
+      const book = await xlsx([mean, float]);
+      log(book['xl/workbook.xml'].includes('name="Titik ukur"') && !!book['xl/worksheets/sheet2.xml'], 'xlsx: lembar Titik ukur');
+      eq('xlsx sah', Object.keys(book).map(k => new DOMParser().parseFromString(book[k], 'text/xml').querySelector('parsererror')).filter(Boolean).length, 0);
+      const old = { ...mean, m: 'pintu-sorong', survey: undefined };
+      eq('tanpa titik ukur: berkas seperti dulu', [Object.keys(await files([old])), !!(await xlsx([old]))['xl/worksheets/sheet2.xml']], [['data.json', 'pengukuran.csv', 'lokasi.csv'], false]);
+
+      const level = wl => F.run(methods['current-meter'], {}, { ...mean.survey, wl });
+      eq('muka air rata-rata (SNI 8066 rumus 10)', level({ a: '1.2', z: '1.25' }).level, 1.225);
+      eq('muka air naik 10 cm: tidak dirata-rata', [level({ a: '0.2', z: '0.3' }).level, level({ a: '0.2', z: '0.3' }).warnings.some(t => t.includes('berubah 10 cm'))], [undefined, true]);
+      eq('muka air awal saja', [level({ a: '1.2' }).ok, level({ a: '1.2' }).level], [true, undefined]);
+      log(!level({ a: 'x' }).ok, 'muka air bukan angka ditolak');
+      eq('muka air tidak mengubah Q', level({ a: '1' }).Q, mean.Q);
+      log(F.logCsv([mean], known, {}).includes('|muka_air_awal_m=1.2|muka_air_akhir_m=1.25;'), 'CSV: muka air');
+      const back = await F.readBackup(new Uint8Array(await (await F.backup({ locations: {}, measurements: [mean, mid, float], photos: [], tables: {}, own: [] }, known, {})).arrayBuffer()), known, {});
+      eq('cadangan dengan muka air utuh', [back.different, back.skipped, back.measurements.map(r => r.survey)], [0, [], [mean.survey, mid.survey, float.survey]]);
+    }
+
     (async () => {
       try {
         await testStore();
@@ -665,6 +703,7 @@
         await testTable(methods);
         await testSurvey(methods);
         await testFloat(methods);
+        await testPoints(methods);
       } catch (e) { log(false, 'berhenti: ' + e.message); }
       await wipe();
       const h = document.createElement('h1');

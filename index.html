@@ -1171,6 +1171,7 @@
       // daftar titik ukur di detail catatan
       function surveyLines(method, s, line) {
         if (!method || !method.survey) return;
+        if (s.wl) line('Muka air mulai; selesai', [s.wl.a, s.wl.z].map(function (v) { return v === undefined ? '–' : showNum(v) + '\u00a0m'; }).join('; '));
         if (method.survey === 'float') {
           line('Koefisien k', showNum(s.k));
           line('Panjang lintasan', showNum(s.len) + '\u00a0m');
@@ -1393,6 +1394,9 @@
           menu.appendChild(button('action secondary', 'Unduh CSV', function () {
             download(KDFiles.logCsv(data.measurements, methods, data.locations), 'pengukuran.csv');
           }));
+          if (data.measurements.some(function (r) { return r.survey; })) {
+            menu.appendChild(el('div', 'empty', 'Titik ukur current meter dan pelampung satu per satu ada di Excel, lembar "Titik ukur", dan di cadangan.'));
+          }
         } else menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
 
         menu.appendChild(el('div', 'menu-head', 'Cadangan lengkap'));
@@ -2019,12 +2023,32 @@
         function saveDraft(drop) {
           if (r) return;
           var all = storageGet('kd-survey') || {};
-          if (drop || ed.isBlank()) delete all[draftKey]; else all[draftKey] = { t: Date.now(), state: ed.state };
+          if (drop || isBlank()) delete all[draftKey]; else all[draftKey] = { t: Date.now(), state: ed.state };
           if (!storageSet('kd-survey', all)) notify('Draf tidak bisa disimpan: penyimpanan ponsel penuh.', 'error');
         }
-        ed.state = ed.blank();
+        // muka air di peilschaal, sama untuk semua metode kecepatan–luas; ikut di draf
+        function blank() { return Object.assign(ed.blank(), { wl: { a: '', z: '' } }); }
+        function isBlank() { return ed.isBlank() && !ed.state.wl.a && !ed.state.wl.z; }
+        function drawLevels(form) {
+          form.appendChild(el('div', 'section-label', 'Muka air di peilschaal (boleh kosong)'));
+          [['a', 'Saat mulai'], ['z', 'Saat selesai']].forEach(function (w) {
+            var input = numberInput('level-' + w[0], ed.state.wl[w[0]]);
+            input.classList.toggle('invalid', readNum(input.value) === null);
+            input.addEventListener('input', function () {
+              ed.state.wl[w[0]] = input.value.trim();
+              input.classList.toggle('invalid', readNum(input.value) === null);
+              changed();
+            });
+            form.appendChild(row({ label: w[1] }, input, '', 'm'));
+          });
+        }
+        ed.state = blank();
         var draft = !r && (storageGet('kd-survey') || {})[draftKey];
-        if (r) ed.load(r.survey); else if (draft) ed.state = draft.state;
+        if (r) {
+          ed.load(r.survey);
+          var levels = r.survey.wl || {};
+          ed.state.wl = { a: showNum(levels.a || ''), z: showNum(levels.z || '') };
+        } else if (draft) ed.state = draft.state;
 
         var time;
         if (r) {
@@ -2041,6 +2065,9 @@
         var res, survey, badAt;
         function recalc() {
           survey = ed.survey();
+          var wl = ed.state.wl;
+          if (wl.a || wl.z) survey.wl = {};
+          ['a', 'z'].forEach(function (id) { if (wl[id]) survey.wl[id] = readNum(wl[id]) || wl[id]; });
           res = KDFiles.run(method, {}, survey);
           $('resultValue').textContent = res.ok ? showNum(units.q ? round(res.Q, 4) : round(res.litersPerSecond, 2)) : '----';
         }
@@ -2065,8 +2092,9 @@
           form.textContent = '';
           if (r) form.appendChild(timeLabel);
           ed.drawList(form, openPoint, badAt);
+          drawLevels(form);
           var last = o.previous;
-          if (last && locName && ed.isBlank()) {
+          if (last && locName && isBlank()) {
             var box = form.appendChild(el('div', 'last-row'));
             box.appendChild(el('span', '', 'Terakhir: ' + showQ(last.ls) + ', ' + when(last.t)));
             if (last.ver === method.version) box.appendChild(el('div')).appendChild(button('action secondary', 'Koreksi catatan terakhir', function () {
@@ -2083,7 +2111,8 @@
           notes.hidden = !res.ok;
           if (!res.ok) return;
           notes.appendChild(el('strong', '', 'Keterangan:'));
-          ['Q = ' + showNum(round(res.Q, 4)) + ' m³/s', 'Luas basah = ' + showNum(round(res.area, 3)) + ' m²', 'Kecepatan rata-rata = ' + showNum(round(res.speed, 3)) + ' m/s'].forEach(function (t) { notes.appendChild(el('div', '', t)); });
+          ['Q = ' + showNum(round(res.Q, 4)) + ' m³/s', 'Luas basah = ' + showNum(round(res.area, 3)) + ' m²', 'Kecepatan rata-rata = ' + showNum(round(res.speed, 3)) + ' m/s']
+            .concat(res.level === undefined ? [] : 'Muka air rata-rata = ' + showNum(round(res.level, 3)) + ' m').forEach(function (t) { notes.appendChild(el('div', '', t)); });
         }
         function buttons() {
           $('secondaryBtn').textContent = view ? 'Daftar titik' : r ? 'Batal' : undo ? 'Urungkan' : 'Reset';
@@ -2128,9 +2157,9 @@
           if (view) return showList();
           if (r) return location.replace(o.back);
           if (undo) ed.state = undo;
-          else if (ed.isBlank()) return;
+          else if (isBlank()) return;
           var before = undo ? null : ed.state;
-          if (before) ed.state = ed.blank();
+          if (before) ed.state = blank();
           changed(true);
           if (!before) return;
           undo = before;
@@ -2889,8 +2918,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.48',
+        version: 'v3.49',
         notes: [
+          'Titik ukur current meter dan pelampung ikut di Excel (lembar Titik ukur) dan di cadangan. Muka air saat mulai dan selesai bisa dicatat',
           'Metode baru Pelampung: isi penampang (1 sampai 3, dirata-rata), panjang lintasan, dan waktu tempuh. Koefisien k bisa diubah',
           'Metode baru Current meter: isi titik ukur satu per satu (jarak, kedalaman, kecepatan), dihitung dengan mid-section (SNI 8066) atau mean-section. Kecepatan diketik dalam m/s, atau dihitung dari putaran dan detik dengan rumus alat. Isian yang belum dicatat tersimpan sebagai draf',
           'Metode baru Tabel hulu–hilir, misalnya untuk flume: debit dicari menurut tinggi air hulu dan hilir. Tabelnya diisi dari berkas Excel atau CSV',

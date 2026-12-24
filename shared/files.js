@@ -93,7 +93,7 @@
   }
   // extra: tabel h–Q untuk metode tabel, daftar titik ukur untuk metode kecepatan–luas; units: satuan untuk pesan
   function run(method, values, extra, units) {
-    if (method.survey) return SURVEYS[method.survey].run(extra);
+    if (method.survey) return withLevel(SURVEYS[method.survey].run(extra), extra && extra.wl);
     return method.table ? lookup(method, corrected(values), extra, units) : root.MethodEngine.run(method, corrected(values));
   }
 
@@ -325,14 +325,34 @@
       flowType: text + ', luas ' + short(area, 3) + ' m², v rata-rata ' + short(speed, 3) + ' m/s'
     };
   }
+  // muka air di peilschaal, m: { a: awal, z: akhir }, boleh salah satu. Tidak mengubah debit.
+  // SNI 8066:2015 pasal 6.2.4: dirata-rata langsung hanya bila selisihnya kurang dari 10 cm
+  function withLevel(res, wl) {
+    if (!res.ok || !wl) return res;
+    var a = num(wl.a), z = num(wl.z), diff = Math.round(Math.abs(z - a) * 1000) / 10;
+    if (wl.a !== undefined && isNaN(a) || wl.z !== undefined && isNaN(z)) return refuse('Muka air: isi dengan angka.');
+    if (diff >= 10) res.warnings.push('Muka air berubah ' + short(diff, 1) + ' cm selama pengukuran (batas SNI 8066 untuk dirata-rata: kurang dari 10 cm). Sebaiknya ukur ulang saat muka air tenang.');
+    else if (!isNaN(diff)) res.level = parseFloat(((a + z) / 2).toFixed(4));
+    return res;
+  }
   function packSurvey(method, s) {
     var res = method && method.survey ? SURVEYS[method.survey].run(s) : { ok: false };
-    return res.ok ? SURVEYS[method.survey].pack(s) + '|luas_m2=' + res.area.toFixed(4) + '|v_m/s=' + res.speed.toFixed(4) : '';
+    return res.ok ? SURVEYS[method.survey].pack(s) + '|luas_m2=' + res.area.toFixed(4) + '|v_m/s=' + res.speed.toFixed(4) +
+      (s.wl && s.wl.a !== undefined ? '|muka_air_awal_m=' + s.wl.a : '') + (s.wl && s.wl.z !== undefined ? '|muka_air_akhir_m=' + s.wl.z : '') : '';
   }
 
   // dari cadangan: hanya bentuk yang dikenal dan angka yang sah; null bila ada yang salah
   function strict(read) {
-    return function (s) { try { return read(s); } catch (e) { return null; } };
+    return function (s) {
+      try {
+        var out = read(s);
+        if (out && s.wl) {
+          out.wl = {};
+          ['a', 'z'].forEach(function (id) { if (s.wl[id] !== undefined) out.wl[id] = need(s.wl[id]); });
+        }
+        return out;
+      } catch (e) { return null; }
+    };
   }
   function need(v) {
     var n = typeof v === 'string' || typeof v === 'number' ? readNum(v) : null;
@@ -428,11 +448,11 @@
   // run: hasil seperti metode lain, ditambah area, speed, parts, dan list; read: dari cadangan; pack: teks untuk kolom parameter
   var SURVEYS = {
     meter: {
-      run: runMeter, read: strict(readMeterSurvey),
+      run: runMeter, read: strict(readMeterSurvey), rows: meterRows,
       pack: function (s) { return 'cara=' + WAYS[s.way].toLowerCase() + '|titik=' + s.pts.filter(function (p) { return p.v; }).length; }
     },
     float: {
-      run: runFloat, read: strict(readFloatSurvey),
+      run: runFloat, read: strict(readFloatSurvey), rows: floatRows,
       pack: function (s) { return 'k=' + s.k + '|L_m=' + s.len + '|lintasan=' + s.tracks.length + '|penampang=' + s.secs.length; }
     }
   };
@@ -546,6 +566,52 @@
     }));
   }
 
+  // ----- titik ukur satu per satu, satu baris per bacaan; hasil titik (v rata-rata, luas, q) hanya di baris bacaan pertamanya
+  // mean-section dan pelampung: luas dan q milik bagian dari titik sebelumnya sampai titik ini. Jumlah kolom q = Q.
+  var POINT_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'jenis', 'no', 'jarak_m', 'dalam_m', 'posisi', 'putaran', 'detik', 'v_m/s', 'v_rata_m/s', 'luas_m2', 'q (l/s)'];
+  function fine(n) { return parseFloat(n.toFixed(4)); }
+  function partCells(v, part) { return [v === undefined ? '' : fine(v), part ? fine(part.area) : '', part ? fine(part.q * 1000) : '']; }
+  // readings: [[posisi, putaran, detik, v]]
+  function readingRows(start, readings, result) {
+    return (readings.length ? readings : [['', '', '', '']]).map(function (c, i) { return start.concat(c, i ? ['', '', ''] : result); });
+  }
+  function meterRows(s, res) {
+    var n = 0, out = [];
+    res.list.forEach(function (p, i) {
+      var v = s.pts[i].v, edge = i === 0 || i === res.list.length - 1;
+      var readings = ['d2', 'd6', 'd8'].filter(function (id) { return v && v[id]; }).map(function (id) {
+        var c = v[id], turns = c.length > 1;
+        return ['0.' + id[1] + 'd', turns ? num(c[0]) : '', turns ? num(c[1]) : '', fine(pointSpeed(c, s.meter, []))];
+      });
+      out = out.concat(readingRows([edge ? 'tepi' : v ? 'titik' : 'profil', v ? ++n : '', p.x, p.d], readings,
+        partCells(p.v, res.parts.filter(function (part) { return part.to === p; })[0])));
+    });
+    return out;
+  }
+  function floatRows(s, res) {
+    var out = [];
+    s.secs.forEach(function (pts, n) {
+      pts.forEach(function (p, i) { out = out.concat(readingRows(['penampang ' + (n + 1), i + 1, num(p.x), num(p.d)], [], ['', '', ''])); });
+    });
+    res.list.forEach(function (t, i) {
+      out = out.concat(readingRows(['lintasan', i + 1, t.x, ''], s.tracks[i].t.map(function (sec, n) { return ['t' + (n + 1), '', num(sec), fine(num(s.len) / num(sec))]; }), partCells(t.v, res.parts[i])));
+    });
+    return out.concat(readingRows(['tepi akhir', '', '', ''], [], partCells(0, res.parts[res.parts.length - 1])));
+  }
+  function pointRows(rows, methods, locs) {
+    var out = [];
+    rows.forEach(function (r) {
+      var m = methods[r.m + '@' + r.ver], res = r.survey && m && m.survey ? run(m, {}, r.survey) : { ok: false };
+      if (!res.ok) return;
+      var start = logRow(r, methods, locs).slice(0, 4);
+      SURVEYS[m.survey].rows(r.survey, res).forEach(function (c) { out.push(start.concat(c)); });
+    });
+    return out;
+  }
+  function pointCsv(rows) { // angka sebagai teks: semua angka di belakang koma ikut
+    return csv(POINT_HEADER, rows.map(function (r) { return r.map(function (v) { return typeof v === 'number' ? String(v) : v; }); }));
+  }
+
   // ----- ZIP tanpa pemampatan
   var CRC = [];
   for (var n = 0; n < 256; n++) {
@@ -611,7 +677,7 @@
     return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / 86400000 + 25569;
   }
   function colName(i) { return (i > 25 ? colName(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26); }
-  // sheets: [{ name, header, rows, widths, plain }]; plain: angka tampil lengkap (bukan dua desimal), tanpa tombol saringan
+  // sheets: [{ name, header, rows, widths, plain, filter }]; plain: angka tampil lengkap (bukan dua desimal), tanpa tombol saringan kecuali filter
   function xlsx(sheets) {
     var NS = 'http://schemas.openxmlformats.org/', HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
     function text(ref, v, style) {
@@ -631,7 +697,7 @@
         '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
         '<cols>' + s.widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
         '<sheetData>' + lines.join('') + '</sheetData>' +
-        (s.plain ? '' : '<autoFilter ref="A1:' + colName(s.header.length - 1) + (s.rows.length + 1) + '"/>') + '</worksheet>';
+        (s.plain && !s.filter ? '' : '<autoFilter ref="A1:' + colName(s.header.length - 1) + (s.rows.length + 1) + '"/>') + '</worksheet>';
     }
     function each(make) { return sheets.map(function (s, i) { return make(i + 1, s); }).join(''); }
     var REL = NS + 'officeDocument/2006/relationships', PKG = NS + 'package/2006/', CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
@@ -662,7 +728,9 @@
     ].concat(sheets.map(function (s, i) { return { name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXml(s) }; })), CT + 'sheet');
   }
   function logXlsx(rows, methods, locs) {
-    return xlsx([{ name: 'Pengukuran', header: LOG_HEADER, rows: rows.map(function (r) { return logRow(r, methods, locs); }), widths: [20, 20, 12, 20, 50, 12, 11, 14, 60] }]);
+    var points = pointRows(rows, methods, locs);
+    return xlsx([{ name: 'Pengukuran', header: LOG_HEADER, rows: rows.map(function (r) { return logRow(r, methods, locs); }), widths: [20, 20, 12, 20, 50, 12, 11, 14, 60] }]
+      .concat(points.length ? { name: 'Titik ukur', header: POINT_HEADER, rows: points, widths: [20, 20, 12, 20, 13, 6, 10, 10, 9, 10, 9, 10, 12, 10, 12], plain: true, filter: true } : []));
   }
 
   // ----- berkas satu tabel h–Q, selalu cm dan l/s; table kosong = template
@@ -725,11 +793,12 @@
         tables: tables.length ? tables : undefined,
         photos: photos.map(function (p) { return { id: p.id, type: p.type, file: photoFile(p.id) }; })
       };
+      var points = pointRows(rows, methods, data.locations);
       return zip([
         { name: 'data.json', data: JSON.stringify(json, null, 1) },
         { name: 'pengukuran.csv', data: logCsv(rows, methods, data.locations) },
         { name: 'lokasi.csv', data: locationsCsv(data.locations, methods) }
-      ].concat(photos.map(function (p, i) { return { name: photoFile(p.id), data: new Uint8Array(blobs[i]) }; })));
+      ].concat(points.length ? { name: 'titik-ukur.csv', data: pointCsv(points) } : [], photos.map(function (p, i) { return { name: photoFile(p.id), data: new Uint8Array(blobs[i]) }; })));
     });
   }
 
