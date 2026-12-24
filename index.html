@@ -314,6 +314,24 @@
         }).then(function (text) { return jsyaml.load(text); });
       }
 
+      // metode buatan pengguna ikut di daftar metode; yang tampil hanya versi tertingginya
+      // index.own = semua versi: [{ id, ver, text, method }], versi tertinggi lebih dulu
+      function addOwnMethods(index) {
+        return KDStore.ownMethods().then(function (rows) {
+          rows.forEach(function (r) { r.method = KDMethod.parse(r.text).method; });
+          index.own = rows.filter(function (r) { return r.method; }).sort(function (a, b) {
+            return a.id === b.id ? KDMethod.compareVersion(b.ver, a.ver) : a.id < b.id ? -1 : 1;
+          });
+          index.own.forEach(function (r, i) {
+            if (i && index.own[i - 1].id === r.id) return;
+            index.methods.push({ id: r.id, name: r.method.name, method: r.method });
+          });
+          return index;
+        });
+      }
+      // entry = satu isi index.methods
+      function loadMethod(entry) { return entry.method ? Promise.resolve(entry.method) : fetchYaml('./methods/' + entry.file); }
+
       // lokasi & pengukuran ada di shared/store.js (IndexedDB); localStorage hanya untuk
       // pengaturan kecil (kd-static-*, kd-draft)
       function saveError(e) {
@@ -426,7 +444,8 @@
       function showInfo(method) {
         var body = $('infoBody');
         body.innerHTML = '';
-        body.appendChild(el('p', '', method.description || ''));
+        body.appendChild(el('p', '', method.description || '')).style.whiteSpace = 'pre-line';
+        if (method.own) body.appendChild(el('p', '', 'Metode sendiri, versi ' + method.version + (method.author ? ', dibuat oleh ' + method.author : '') + '.'));
         if (method.info_html) {
           // hanya untuk berkas metode bawaan aplikasi (lihat DECISIONS.md 0011)
           var extra = el('div');
@@ -512,9 +531,79 @@
         var cards = index.methods.map(function (m) {
           var a = iconCard(m.id, '?m=' + encodeURIComponent(m.id));
           a.appendChild(el('span', '', m.name));
+          if (m.method) a.appendChild(el('small', '', 'Metode sendiri · versi ' + m.method.version));
           return { card: a.parentNode, text: (m.name + '\n' + m.id).toLowerCase() };
         });
         addSearch('Cari metode', cards, [], 'Tidak ada metode yang cocok.');
+        useMenu('Hitung cepat').appendChild(el('a', 'action secondary', 'Metode sendiri')).href = '?metode=1';
+      }
+
+      // ----- metode buatan pengguna: impor dari berkas YAML
+      function showMethods(index) {
+        setTitle('Metode sendiri', 'Tersimpan di ponsel ini');
+        $('backBtn').hidden = false;
+        $('backBtn').href = '?tab=hitung';
+        var menu = $('menu');
+        menu.hidden = false;
+        menu.appendChild(el('div', 'empty', 'Tambah metode hitung dari berkas YAML. Berkasnya diperiksa dulu; belum ada yang disimpan.'));
+        // tanpa accept: Android tidak mengenal .yaml, berkasnya jadi tidak bisa dipilih
+        var picker = menu.appendChild(el('input'));
+        picker.type = 'file';
+        picker.hidden = true;
+        menu.appendChild(button('action', 'Pilih berkas', function () { picker.click(); }));
+        menu.appendChild(button('action secondary', 'Unduh contoh berkas', function () {
+          fetch('./methods/contoh-metode.yaml').then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.text();
+          }).then(function (text) { downloadYaml(text, 'contoh-metode'); }).catch(function (e) { alert('Contoh gagal diunduh: ' + e.message); });
+        }));
+        var result = menu.appendChild(el('div'));
+        if (index.own.length) menu.appendChild(el('div', 'menu-head', 'Terpasang'));
+        index.methods.forEach(function (m) {
+          if (!m.method) return;
+          var a = menu.appendChild(el('a', 'card', m.name));
+          a.href = '?m=' + encodeURIComponent(m.id);
+          a.appendChild(el('small', '', m.id + ' · versi ' + m.method.version));
+        });
+        picker.addEventListener('change', function () {
+          var file = picker.files[0];
+          if (!file) return;
+          result.textContent = '';
+          new Response(file).arrayBuffer().then(function (buffer) {
+            var text;
+            try { text = new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
+            catch (e) { text = new TextDecoder('windows-1252').decode(buffer); }
+            var p = KDMethod.parse(text);
+            var problems = p.problems.length ? p.problems : methodConflict(index, p.method);
+            if (!problems.length) return previewMethod(p, text);
+            result.appendChild(noteCard('Ditolak: ' + file.name, problems)).className = 'card warn-text';
+          }).catch(function (e) { result.appendChild(noteCard('Tidak bisa dibaca', [e.message])); }).then(function () { picker.value = ''; });
+        });
+      }
+      function downloadYaml(text, name) { download(new Blob([text], { type: 'application/yaml' }), name + '.yaml'); }
+      // alasan metode ini tidak boleh disimpan; kosong bila boleh
+      function methodConflict(index, method) {
+        return index.own.some(function (r) { return r.id === method.id; }) ? ['Metode dengan id "' + method.id + '" sudah terpasang.'] : [];
+      }
+      function previewMethod(p, text) {
+        var m = p.method, menu = startPreview('Periksa metode');
+        $('backBtn').href = '?metode=1';
+        menu.appendChild(noteCard(m.name, [
+          m.id + ' · versi ' + m.version, 'Penulis: ' + (m.author || 'tidak disebut'), 'Sumber: ' + (m.reference || 'tidak disebut')
+        ]));
+        function names(vars) { return vars.map(function (v) { return v.label + (v.unit ? ' (' + v.unit + ')' : ''); }); }
+        menu.appendChild(noteCard('Dibaca setiap mengukur', names(m.variables.dynamic)));
+        if (m.variables.static.length) menu.appendChild(noteCard('Tetap per lokasi', names(m.variables.static)));
+        p.examples.forEach(function (x, i) {
+          menu.appendChild(noteCard('✓ Contoh ' + (i + 1), [
+            valuesText(m, x.inputs), 'Seharusnya ' + showNum(x.want) + ' l/s, hasil rumus ' + showNum(round(x.got, 2)) + ' l/s'
+          ]));
+        });
+        menu.appendChild(el('div', 'notif warn', 'Yang diperiksa hanya cara tulis dan contoh di dalam berkas. Pastikan sendiri rumusnya benar dan cocok untuk bangunannya.'));
+        menu.appendChild(button('action', 'Simpan', function () {
+          KDStore.saveMethod({ id: m.id, ver: m.version, text: text }).then(function () { location.replace('?metode=1'); }, importFailed);
+        }));
+        menu.appendChild(button('action secondary', 'Batal', function () { location.reload(); }));
       }
 
       // kotak cari di atas daftar. cards: [{ card, text }], heads: judul yang hilang selama mencari
@@ -815,7 +904,7 @@
 
       // ----- catatan pengukuran, terbaru di atas
       function loadMethods(index) {
-        return Promise.all(index.methods.map(function (m) { return fetchYaml('./methods/' + m.file); })).then(function (list) {
+        return Promise.all(index.methods.map(loadMethod)).then(function (list) {
           var o = Object.create(null);
           list.forEach(function (m) { o[m.id] = m; });
           return o;
@@ -1799,8 +1888,7 @@
           method = null;
           fields.textContent = '';
           var id = select.value;
-          var file = index.methods.filter(function (m) { return m.id === id; })[0].file;
-          return fetchYaml('./methods/' + file).then(function (m) {
+          return loadMethod(index.methods.filter(function (m) { return m.id === id; })[0]).then(function (m) {
             if (select.value !== id) return; // pilihan sudah berganti
             method = m;
             inputs = {};
@@ -1898,7 +1986,8 @@
       }).then(function (saved) {
         settings = saved;
         return fetchYaml('./methods/index.yaml');
-      }).then(function (index) {
+      }).then(addOwnMethods).then(function (index) {
+        if (params.get('metode')) return showMethods(index);
         if (params.get('settings')) return showSettings();
         if (params.get('edit') || params.get('new')) return showLocationForm(index, params);
         if (params.get('building')) return showBuilding(index, params.get('building'));
@@ -1911,7 +2000,7 @@
         if (!id) return showHome(index);
         var entry = index.methods.filter(function (m) { return m.id === id; })[0];
         if (!entry) throw new Error('Metode "' + id + '" tidak ditemukan.');
-        return fetchYaml('./methods/' + entry.file).then(showCalculator);
+        return loadMethod(entry).then(showCalculator);
       }).catch(function (e) {
         $('backBtn').hidden = false;
         notify('Gagal memuat: ' + e.message, 'error');
@@ -1919,9 +2008,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.37',
+        version: 'v3.38',
         notes: [
-          'Persiapan untuk metode sendiri: pemeriksa berkas dan contohnya',
+          'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana',
           'Layar ukur menampilkan pengukuran terakhir, dengan tombol Pakai angka terakhir (dalam jeda waktu ukur) dan Koreksi catatan terakhir',
           'Pembaruan aplikasi selalu mengambil berkas terbaru',
           'Pintu sorong: peringatan bila bukaan lebih dari 0,83 × tinggi air hulu (dasar: Alminagorta & Merkley 2009). Debitnya tetap dihitung, tetapi hanya perkiraan',

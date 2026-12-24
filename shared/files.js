@@ -37,10 +37,11 @@
     if (method.variables.static.some(isZero)) return SLOPE;
     return GAUGE.filter(function (z) { return method.variables.dynamic.some(function (v) { return v.id === z.id.slice(0, 2); }); });
   }
-  // dimensi, lalu koreksi peilschaal (termasuk h0), lalu batas wajar
+  // dimensi, lalu koreksi peilschaal (termasuk h0), lalu batas wajar (hanya bila h1 dibaca)
   function locationVars(method) {
     var fixed = method.variables.static;
-    return fixed.filter(function (v) { return !isZero(v); }).concat(fixed.filter(isZero), gaugeVars(method), RANGE);
+    return fixed.filter(function (v) { return !isZero(v); }).concat(fixed.filter(isZero), gaugeVars(method),
+      method.variables.dynamic.some(function (v) { return v.id === 'h1'; }) ? RANGE : []);
   }
   // semua parameter yang mungkin tersimpan, untuk nama dan satuannya
   function allVars(method) { return methodVars(method).concat(GAUGE, RANGE); }
@@ -510,7 +511,7 @@
       var at = id.split('@'), m = methods[at[0]];
       if (!name) error = 'nama lokasi kosong';
       else if (seen[name]) error = 'nama lokasi dobel';
-      else if (!m) error = 'metode "' + id + '" tidak dikenal';
+      else if (!m) error = 'metode "' + id + '" tidak dikenal' + (/^sendiri-/.test(id) ? '. Impor dulu berkas metodenya (Hitung cepat, menu ⋮, Metode sendiri)' : '');
       else if (at.length > 1 && at[1] !== m.version) error = 'versi metode "' + id + '" tidak ada di aplikasi';
       seen[name] = true;
       if (error) return { name: name, error: error };

@@ -15,7 +15,8 @@
 //   by = nama pengamat, hanya bila diisi di Setelan
 // photos:       { id, type, blob } — disiapkan untuk fase 6
 // meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama bangunan yang disematkan, berurutan;
-//               'settings': setelan aplikasi { gap, by }
+//               'settings': setelan aplikasi { gap, by };
+//               'method:<id>@<versi>': metode buatan pengguna { id, ver, text }, text = isi berkas YAML apa adanya
 (function (root) {
   'use strict';
 
@@ -257,6 +258,16 @@
   }
   function saveSettings(v) { return write('meta', function (s) { s.put({ k: 'settings', v: v }); }); }
 
+  // metode buatan pengguna, semua versi yang tersimpan
+  function ownMethods() {
+    return transact(['meta'], 'readonly', function (tx, set) {
+      tx.objectStore('meta').getAll(root.IDBKeyRange.bound('method:', 'method:\uffff')).onsuccess = function (e) {
+        set(e.target.result.map(function (r) { return r.v; }));
+      };
+    });
+  }
+  function saveMethod(v) { return write('meta', function (s) { s.put({ k: 'method:' + v.id + '@' + v.ver, v: v }); }); }
+
   function addMeasurement(row) { return write('measurements', function (s) { s.add(row); }); }
   function removeMeasurement(id) { return write('measurements', function (s) { s.delete(id); }); }
   // mengganti isi catatan yang sudah ada; gagal bila catatan itu sudah dihapus
@@ -288,6 +299,7 @@
   root.KDStore = {
     settings: settings, saveSettings: saveSettings, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
+    ownMethods: ownMethods, saveMethod: saveMethod,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
     close: function () { db.close(); }
