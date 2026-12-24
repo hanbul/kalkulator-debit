@@ -22,6 +22,7 @@ calculation method is a YAML file based on published literature/standards.
 - Simpan parameter lokasi (dimensi tidak perlu diketik ulang)
 - Catat pengukuran, lihat catatan di aplikasi, unduh sebagai Excel (.xlsx) atau CSV
 - Cadangan lengkap (.zip) yang bisa dipulihkan di ponsel lain; impor lokasi dari CSV
+- Tambah metode hitung sendiri dari berkas YAML, tersimpan di ponsel (contoh: `methods/contoh-metode.yaml`)
 - Pasang sebagai aplikasi (PWA), bekerja offline
 
 ## Menjalankan
@@ -41,6 +42,9 @@ Buka di browser: `test/engine.test.html`, `test/pintu-sorong.test.html`, dan
 `test/data.test.html` (penyimpanan, ekspor, impor).
 
 ## Menambah metode
+
+Untuk dipakai sendiri: unduh contoh di Hitung cepat > menu ⋮ > Metode sendiri,
+ubah isinya, lalu impor di layar yang sama. Untuk metode bawaan aplikasi:
 
 Salin salah satu file di `methods/`, ubah variabel dan langkah hitungnya, lalu
 daftarkan di `methods/index.yaml`. Format langkah hitung dijelaskan di kepala
