@@ -202,7 +202,7 @@
     return problem || few || { table: table };
   }
   // ----- metode kecepatan–luas (current meter): isiannya daftar titik, selalu m, m/s, dan detik, disimpan sebagai teks angka
-  // { way: 'mid' | 'mean', meter?: { name, min?, ranges: [{ to?, a, b }] }, pts: [{ x, d, v? }] }
+  // { way: 'mid' | 'mean', tool?, meter?: { min?, ranges: [{ to?, a, b }] }, pts: [{ x, d, v? }] }; tool = nama alat
   //   pts pertama dan terakhir = tepi air, kecepatannya 0. x = jarak dari tepi, d = kedalaman.
   //   v = { d2, d6, d8 }: bacaan di 0,2d / 0,6d / 0,8d, masing-masing [kecepatan] atau [putaran, detik]; tanpa v = titik profil.
   //   meter: v = a·n + b untuk n (putaran per detik) sampai to; min = n terkecil yang masih berlaku
@@ -347,8 +347,9 @@
   function readMeterSurvey(s) {
     if (!Object.prototype.hasOwnProperty.call(WAYS, s.way)) return null;
     var out = { way: s.way };
+    if (typeof s.tool === 'string' && s.tool) out.tool = s.tool.slice(0, 60);
     if (s.meter) {
-      out.meter = { name: String(s.meter.name || '').slice(0, 60), ranges: listOf(s.meter.ranges, 3, function (r) {
+      out.meter = { ranges: listOf(s.meter.ranges, 3, function (r) {
         var o = {};
         if (r.to !== undefined) o.to = need(r.to);
         o.a = need(r.a);

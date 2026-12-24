@@ -547,13 +547,13 @@
       near('dua titik', one({ d2: ['0.5'], d8: ['0.3'] }).speed * 2, 0.4, 1e-12);
       near('tiga titik: 0,25 + 0,5 + 0,25', one({ d2: ['0.5'], d6: ['0.45'], d8: ['0.3'] }).speed * 2, 0.425, 1e-12);
       // rumus alat SNI Tabel A.2: n < 0,74: 0,1322n + 0,0141; sampai 11,53: 0,1277n + 0,0175; di atasnya 0,1284n + 0,0095
-      const oss = { name: 'OSS-B1', ranges: [{ to: '0.74', a: '0.1322', b: '0.0141' }, { to: '11.53', a: '0.1277', b: '0.0175' }, { a: '0.1284', b: '0.0095' }] };
+      const oss = { ranges: [{ to: '0.74', a: '0.1322', b: '0.0141' }, { to: '11.53', a: '0.1277', b: '0.0175' }, { a: '0.1284', b: '0.0095' }] };
       const v = (r, t, meter) => one({ d6: [String(r), String(t)] }, meter || oss).speed * 2;
       near('rumus alat 1: n = 0,5', v(20, 40), 0.1322 * 0.5 + 0.0141, 1e-12);
       near('rumus alat 2: n = 2', v(80, 40), 0.1277 * 2 + 0.0175, 1e-12);
       near('rumus alat 3: n = 12', v(480, 40), 0.1284 * 12 + 0.0095, 1e-12);
       eq('rumus alat: tidak berputar = 0', v(0, 40), 0);
-      const lim = { name: '', min: '0.3', ranges: [{ to: '1', a: '0.13', b: '0.01' }] };
+      const lim = { min: '0.3', ranges: [{ to: '1', a: '0.13', b: '0.01' }] };
       eq('peringatan di luar rentang alat', [[8, 40], [20, 40], [80, 40]].map(c => one({ d6: c.map(String) }, lim).warnings.some(w => w.includes('luar rentang'))), [true, false, true]);
       log(!one({ d6: ['20', '40'] }).ok, 'putaran tanpa rumus alat ditolak');
       eq('rumus alat salah', [{ ranges: [] }, { ranges: [{ a: '0', b: '1' }] }, { ranges: [{ a: '1', b: '0' }, { a: '1', b: '0' }] }, { ranges: [{ to: '2', a: '1', b: '0' }, { to: '1', a: '1', b: '0' }] }, oss].map(m => !!F.meterProblem(m)), [true, true, true, true, false]);
@@ -577,7 +577,7 @@
       no('kecepatan di tepi', { way: 'mid', pts: [pt(0, 1, .4), pt(1, 1, .4), pt(2, 0)] }, 'di tepi dianggap 0');
 
       // cadangan
-      const known = { ...methods, 'current-meter@1.0': M }, survey = { way: 'mean', meter: oss, pts: slope.map((p, i) => i === 2 ? { ...p, v: { d2: ['80', '40'], d8: ['60', '40'] } } : p) };
+      const known = { ...methods, 'current-meter@1.0': M }, survey = { way: 'mean', tool: 'OSS-B1', meter: oss, pts: slope.map((p, i) => i === 2 ? { ...p, v: { d2: ['80', '40'], d8: ['60', '40'] } } : p) };
       const res = go(survey), r = { id: 's1', t: '2026-12-24T03:00:00.000Z', loc: 'K1', m: 'current-meter', ver: '1.0', in: {}, survey, Q: res.Q, ls: res.litersPerSecond, note: res.flowType, warn: res.warnings, read: 'manual', photo: null };
       const data = { locations: { K1: { method: 'current-meter', values: {} } }, measurements: [r], photos: [], tables: {}, own: [] };
       const zip = async d => new Uint8Array(await (await F.backup(d, known, {})).arrayBuffer());

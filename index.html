@@ -91,6 +91,10 @@
     .point.head { min-height: 34px; background: #e3e5f1; font-size: 14px; cursor: default; }
     .point.invalid { background: #fdecee; box-shadow: inset 4px 0 #c62828; }
     .point:not(.head):active { background: #e8eaf6; }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .tool { min-height: 48px; padding: 8px 12px; border: 1.5px solid var(--field-line); border-radius: 8px; background: var(--white); color: var(--text); font-size: 16px; text-align: left; cursor: pointer; }
+    .tool.invalid { border-color: #c62828; background: #fdecee; }
+    .turns { display: grid; grid-template-columns: minmax(0, 1fr) 88px 88px; gap: 10px; align-items: end; }
     .point-adds { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
     .point-adds .action { min-height: 48px; font-size: 16px; padding: 4px 8px; }
     .notes { border-top: 1px solid var(--line); padding: 12px 0 4px; font-size: 14px; line-height: 1.4; color: #222; }
@@ -1161,6 +1165,8 @@
       // daftar titik ukur di detail catatan
       function surveyLines(method, s, line) {
         if (!method || !method.survey) return;
+        if (s.tool) line('Alat', s.tool);
+        if (s.meter) s.meter.ranges.forEach(function (x) { line('Rumus alat' + (x.to ? ', n sampai ' + showNum(x.to) : ''), 'v = ' + showNum(x.a) + ' n + ' + showNum(x.b)); });
         s.pts.forEach(function (p, i) {
           var edge = i === 0 || i === s.pts.length - 1;
           line((edge ? 'Tepi ' : p.v ? 'Titik ' : 'Profil ') + showNum(p.x) + '\u00a0m', 'd\u00a0' + showNum(p.d) + '\u00a0m' + (p.v ? ', v\u00a0' + showNum(round(KDFiles.verticalSpeed(p.v, s.meter), 3)) + '\u00a0m/s' : ''));
@@ -1629,18 +1635,38 @@
       // drawList(box, open), dan drawPoint(box, item). change() dipanggil setiap isian berubah.
       var READINGS = { 1: ['d6'], 2: ['d2', 'd8'], 3: ['d2', 'd6', 'd8'] };
       var READING_AT = { d2: 0.2, d6: 0.6, d8: 0.8 };
-      function meterEditor(change) {
+      // keep: data alat yang diisi dipakai lagi di pengukuran berikutnya (kd-meter), tidak untuk koreksi catatan
+      function meterEditor(change, keep) {
         var ed = { state: null };
         function clean(v) { var n = readNum(v); return n === null ? v : n; } // yang salah ketik dibiarkan, ditolak oleh hitungan
-        function newPoint(profile) { return { x: '', d: '', how: '', profile: !!profile, v: { d2: { v: '' }, d6: { v: '' }, d8: { v: '' } } }; }
-        function isBlank(p) { return !p.x && !p.d && Object.keys(p.v).every(function (id) { return !p.v[id].v; }); }
+        function newPoint(profile) { return { x: '', d: '', how: '', profile: !!profile, v: { d2: newReading(), d6: newReading(), d8: newReading() } }; }
+        function newReading() { return { v: '', n: '', t: '' }; } // m/s, atau putaran dan detik
+        function newMeter() { return { turns: false, tool: '', min: '', ranges: [1, 2, 3].map(function () { return { a: '', b: '', to: '' }; }) }; }
+        function isBlank(p) { return !p.x && !p.d && Object.keys(p.v).every(function (id) { var c = p.v[id]; return !c.v && !c.n && !c.t; }); }
         // jumlah bacaan per titik: pilihan petugas, atau menurut kedalaman (SNI 8066: batas 0,75 m)
         function howOf(p) { return p.how || (parseFloat(readNum(p.d)) > 0.75 ? '2' : '1'); }
         function byX(a, b) { return (parseFloat(readNum(a.x)) - parseFloat(readNum(b.x))) || 0; }
         function readings(p) {
           var v = {};
-          READINGS[howOf(p)].forEach(function (id) { v[id] = [clean(p.v[id].v)]; });
+          READINGS[howOf(p)].forEach(function (id) { v[id] = ed.state.meter.turns ? [clean(p.v[id].n), clean(p.v[id].t)] : [clean(p.v[id].v)]; });
           return v;
+        }
+        // rumus alat menurut isian; rumus berikutnya hanya ada bila yang sebelumnya punya batas n
+        function formulas() {
+          var m = ed.state.meter, o = { ranges: [] };
+          if (m.min) o.min = clean(m.min);
+          m.ranges.every(function (x) {
+            var range = {};
+            if (x.to) range.to = clean(x.to);
+            range.a = clean(x.a);
+            range.b = clean(x.b);
+            o.ranges.push(range);
+            return x.to;
+          });
+          return o;
+        }
+        function speedOf(p) {
+          return ed.state.meter.turns && KDFiles.meterProblem(formulas()) ? NaN : KDFiles.verticalSpeed(readings(p), formulas());
         }
         // urut menurut jarak, tepi di ujung-ujungnya
         ed.order = function () {
@@ -1649,37 +1675,60 @@
         };
         function isEdge(p) { return ed.state.edges.indexOf(p) >= 0; }
 
-        ed.blank = function () { return { way: ed.state ? ed.state.way : 'mid', edges: [newPoint(), newPoint()], pts: [] }; };
+        ed.blank = function () { return { way: ed.state ? ed.state.way : 'mid', edges: [newPoint(), newPoint()], pts: [], meter: ed.state ? ed.state.meter : storageGet('kd-meter') || newMeter() }; };
         ed.isBlank = function () { return ed.state.pts.concat(ed.state.edges).every(isBlank); };
         ed.load = function (s) {
+          var meter = newMeter();
+          meter.tool = s.tool || '';
+          if (s.meter) {
+            meter.turns = true;
+            meter.min = showNum(s.meter.min || '');
+            s.meter.ranges.forEach(function (x, i) { meter.ranges[i] = { a: showNum(x.a), b: showNum(x.b), to: showNum(x.to || '') }; });
+          }
           var pts = s.pts.map(function (p) {
             var o = newPoint(!p.v), ids = Object.keys(p.v || {});
             o.x = showNum(p.x);
             o.d = showNum(p.d);
             if (ids.length) o.how = String(ids.length);
-            ids.forEach(function (id) { o.v[id].v = showNum(p.v[id][0]); });
+            ids.forEach(function (id) {
+              if (p.v[id].length > 1) {
+                o.v[id].n = showNum(p.v[id][0]);
+                o.v[id].t = showNum(p.v[id][1]);
+              } else o.v[id].v = showNum(p.v[id][0]);
+            });
             return o;
           });
-          ed.state = { way: s.way, edges: [pts.shift(), pts.pop()], pts: pts };
+          ed.state = { way: s.way, edges: [pts.shift(), pts.pop()], pts: pts, meter: meter };
         };
         ed.survey = function () {
-          return { way: ed.state.way, pts: ed.order().map(function (p) {
+          var s = { way: ed.state.way };
+          if (ed.state.meter.tool) s.tool = ed.state.meter.tool;
+          if (ed.state.meter.turns) s.meter = formulas();
+          s.pts = ed.order().map(function (p) {
             var o = { x: clean(p.x), d: clean(p.d) };
             if (!isEdge(p) && !p.profile) o.v = readings(p);
             return o;
-          }) };
+          });
+          return s;
         };
 
         // at: urutan titik yang salah, ditandai
         ed.drawList = function (box, open, at) {
-          var way = el('select', 'field wide');
-          way.id = 'survey-way';
-          [['mid', 'Mid-section (SNI 8066)'], ['mean', 'Mean-section']].forEach(function (w) { way.appendChild(el('option', '', w[1])).value = w[0]; });
-          way.value = ed.state.way;
-          var label = box.appendChild(el('label', ''));
-          label.appendChild(el('span', 'label', 'Cara hitung'));
-          label.appendChild(way);
-          way.addEventListener('change', function () { ed.state.way = way.value; change(true); });
+          var top = box.appendChild(el('div', 'pair')), m = ed.state.meter;
+          function choice(id, title, options, value, onChange) {
+            var select = el('select', 'field wide'), label = top.appendChild(el('label', ''));
+            select.id = id;
+            options.forEach(function (w) { select.appendChild(el('option', '', w[1])).value = w[0]; });
+            select.value = value;
+            label.appendChild(el('span', 'label', title));
+            label.appendChild(select);
+            select.addEventListener('change', function () { onChange(select.value); change(true); });
+          }
+          choice('survey-way', 'Cara hitung', [['mid', 'Mid-section'], ['mean', 'Mean-section']], ed.state.way, function (v) { ed.state.way = v; });
+          choice('survey-turns', 'Isi kecepatan', [['', 'm/s'], ['1', 'Putaran']], m.turns ? '1' : '', function (v) { m.turns = !!v; keepMeter(); });
+          var problem = m.turns && KDFiles.meterProblem(formulas());
+          var tool = box.appendChild(button('tool' + (problem ? ' invalid' : ''), 'Alat: ' + (m.tool || 'nama belum diisi') + (problem ? '. ' + problem : m.turns ? ', ' + formulas().ranges.length + ' rumus' : ''), function () { open(m); }));
+          tool.id = 'survey-tool';
 
           var list = box.appendChild(el('div', 'points'));
           function line(tag, cls, cells) {
@@ -1690,7 +1739,7 @@
           line('div', 'point head', ['Titik', 'Jarak (m)', 'Dalam (m)', 'v (m/s)']);
           var n = 0;
           ed.order().forEach(function (p, i) {
-            var speed = isEdge(p) ? '0' : p.profile ? 'profil' : showNum(round(KDFiles.verticalSpeed(readings(p)), 3));
+            var speed = isEdge(p) ? '0' : p.profile ? 'profil' : showNum(round(speedOf(p), 3));
             var row = line('button', 'point' + (i === at ? ' invalid' : ''), [isEdge(p) ? 'Tepi' : p.profile ? '–' : String(++n), p.x || '…', p.d || '…', speed]);
             row.type = 'button';
             row.addEventListener('click', function () { open(p); });
@@ -1707,10 +1756,52 @@
         };
         ed.tidy = function () { ed.state.pts = ed.state.pts.filter(function (p) { return !isBlank(p); }); };
         ed.remove = function (p) { ed.state.pts = ed.state.pts.filter(function (q) { return q !== p; }); };
-        ed.isFixed = isEdge;
-        ed.last = function () { var o = ed.order(); return o[o.length - 1]; };
+        ed.isFixed = function (p) { return isEdge(p) || p === ed.state.meter; };
+        ed.isLast = function (p) { var o = ed.order(); return p === ed.state.meter || p === o[o.length - 1]; };
+
+        function keepMeter() { if (keep) storageSet('kd-meter', ed.state.meter); }
+        function drawMeter(box, m) {
+          box.appendChild(el('div', 'label', 'Alat ukur arus'));
+          var name = el('input', 'field wide'), label = box.appendChild(el('label', ''));
+          name.type = 'text';
+          name.id = 'meter-tool';
+          name.maxLength = 60;
+          name.autocomplete = 'off';
+          name.value = m.tool;
+          label.appendChild(el('span', 'label', 'Nama atau nomor alat (boleh kosong)'));
+          label.appendChild(name);
+          name.addEventListener('input', function () { m.tool = name.value.trim(); keepMeter(); change(); });
+          if (!m.turns) return;
+          box.appendChild(el('div', 'empty', 'Salin dari sertifikat kalibrasi. v = a × n + b, dengan n = putaran per detik. Bila rumusnya lebih dari satu, isi batas n: rumus berikutnya muncul di bawahnya.'));
+          function field(target, key, id, title, hint) {
+            var input = numberInput(id, target[key]);
+            if (key === 'b') input.inputMode = 'text'; // papan angka iPhone tidak punya tanda minus
+            input.addEventListener('input', function () {
+              target[key] = input.value.trim();
+              input.classList.toggle('invalid', readNum(input.value) === null);
+              show();
+              keepMeter();
+              change();
+            });
+            return row({ label: title }, input, hint, '');
+          }
+          var blocks = m.ranges.map(function (x, i) {
+            var block = box.appendChild(el('div', 'form'));
+            block.style.padding = '0';
+            block.appendChild(el('div', 'section-label', 'Rumus ' + (i + 1)));
+            block.appendChild(field(x, 'a', 'meter-a' + (i + 1), 'a', ''));
+            block.appendChild(field(x, 'b', 'meter-b' + (i + 1), 'b', ''));
+            block.appendChild(field(x, 'to', 'meter-to' + (i + 1), 'Berlaku sampai n', i < 2 ? 'kosong = tanpa batas' : 'boleh kosong'));
+            return block;
+          });
+          function show() { var count = formulas().ranges.length; blocks.forEach(function (b, i) { b.hidden = i >= count; }); }
+          show();
+          box.appendChild(el('div', 'section-label', 'Batas alat'));
+          box.appendChild(field(m, 'min', 'meter-min', 'n terkecil', 'boleh kosong; di bawahnya diberi peringatan'));
+        }
 
         ed.drawPoint = function (box, p) {
+          if (p === ed.state.meter) return drawMeter(box, p);
           var edge = isEdge(p), measured = !edge && !p.profile;
           box.appendChild(el('div', 'label', edge ? 'Tepi air' : p.profile ? 'Titik profil' : 'Titik ukur'));
           if (edge) box.appendChild(el('div', 'empty', 'Batas air di pinggir saluran. Kedalaman 0 bila tebingnya miring; bila dindingnya tegak, isi kedalaman air di dinding itu.'));
@@ -1726,7 +1817,7 @@
               change();
             });
           }
-          var how, speeds, hints = {}, inputs = {};
+          var how, speeds, hints = {};
           function mark() {
             all.forEach(function (i) { i.classList.toggle('invalid', readNum(i.value) === null); });
             Object.keys(hints).forEach(function (id) {
@@ -1740,11 +1831,23 @@
             hints = {};
             all = [x, d];
             READINGS[how.value].forEach(function (id) {
-              var input = inputs[id] = numberInput('pt-' + id, p.v[id].v);
-              var line = speeds.appendChild(row({ label: 'Kecepatan di ' + showNum(READING_AT[id]) + 'd' }, input, ' ', 'm/s'));
+              var turns = ed.state.meter.turns, title = showNum(READING_AT[id]) + 'd', line;
+              var cells = (turns ? ['n', 't'] : ['v']).map(function (key) {
+                var input = numberInput('pt-' + id + (turns ? key : ''), p.v[id][key]);
+                all.push(input);
+                bind(input, p.v[id], key, function () { p.how = how.value; });
+                return input;
+              });
+              if (turns) {
+                line = speeds.appendChild(el('div', 'turns'));
+                line.appendChild(el('span', 'label', 'Di ' + title)).appendChild(el('span', 'hint'));
+                cells.forEach(function (input, i) {
+                  var cell = line.appendChild(el('label', ''));
+                  cell.appendChild(el('span', 'hint', i ? 'detik' : 'putaran'));
+                  cell.appendChild(input);
+                });
+              } else line = speeds.appendChild(row({ label: 'Kecepatan di ' + title }, cells[0], ' ', 'm/s'));
               hints[id] = line.querySelector('.hint');
-              all.push(input);
-              bind(input, p.v[id], 'v', function () { p.how = how.value; });
             });
           }
           bind(x, p, 'x');
@@ -1773,9 +1876,10 @@
         };
         // keterangan untuk titik yang sedang diisi
         ed.pointNote = function (p) {
+          if (p === ed.state.meter) return { text: p.turns && KDFiles.meterProblem(formulas()) || 'Dipakai lagi di pengukuran berikutnya, dan disalin ke catatan.', kind: '' };
           var same = ed.order().some(function (q) { return q !== p && p.x && clean(q.x) !== '' && parseFloat(clean(q.x)) === parseFloat(clean(p.x)); });
           if (same) return { text: 'Sudah ada titik lain di jarak ini.', kind: 'warn' };
-          var speed = isEdge(p) || p.profile ? NaN : KDFiles.verticalSpeed(readings(p));
+          var speed = isEdge(p) || p.profile ? NaN : speedOf(p);
           return { text: speed >= 0 ? 'Kecepatan rata-rata titik ini ' + showNum(round(speed, 3)) + ' m/s' : 'Tersimpan sebagai draf setiap mengetik.', kind: '' };
         };
         return ed;
@@ -1785,7 +1889,7 @@
       // o: { locName, loc, locs, previous } untuk mengukur; { record, back } untuk mengoreksi satu catatan
       function renderSurvey(method, o) {
         var r = o.record, locName = r ? r.loc : o.locName, units = !r && o.loc && o.loc.units || {};
-        var ed = meterEditor(changed), view = null; // view: titik yang sedang diisi, null = daftar
+        var ed = meterEditor(changed, !r), view = null; // view: titik yang sedang diisi, null = daftar
         function showQ(ls) { return units.q ? showNum(round(ls / 1000, 4)) + ' ' + units.q : showNum(round(ls, 2)) + ' l/s'; }
 
         setTitle(r ? 'Ubah catatan' : locName || method.name, r ? (locName || 'Tanpa lokasi') + ' · ' + method.name : locName ? method.name : 'Hitung cepat');
@@ -1874,7 +1978,7 @@
         }
         function buttons() {
           $('secondaryBtn').textContent = view ? 'Daftar titik' : r ? 'Batal' : undo ? 'Urungkan' : 'Reset';
-          $('primaryBtn').textContent = view ? (view === ed.last() ? 'Selesai' : 'Titik berikutnya') : r ? 'Simpan' : 'Catat';
+          $('primaryBtn').textContent = view ? (ed.isLast(view) ? 'Selesai' : 'Titik berikutnya') : r ? 'Simpan' : 'Catat';
         }
         function openPoint(p) {
           view = p;
@@ -1939,7 +2043,7 @@
           }).then(function () { busy = false; });
         }
         $('primaryBtn').addEventListener('click', function () {
-          if (view) return view === ed.last() ? showList() : openNext();
+          if (view) return ed.isLast(view) ? showList() : openNext();
           if (busy) return;
           if (!res.ok) {
             badAt = res.at === undefined ? -1 : res.at;
@@ -2676,9 +2780,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.46',
+        version: 'v3.47',
         notes: [
-          'Metode baru Current meter: isi titik ukur satu per satu (jarak, kedalaman, kecepatan), dihitung dengan mid-section (SNI 8066) atau mean-section. Isian yang belum dicatat tersimpan sebagai draf',
+          'Metode baru Current meter: isi titik ukur satu per satu (jarak, kedalaman, kecepatan), dihitung dengan mid-section (SNI 8066) atau mean-section. Kecepatan diketik dalam m/s, atau dihitung dari putaran dan detik dengan rumus alat. Isian yang belum dicatat tersimpan sebagai draf',
           'Metode baru Tabel hulu–hilir, misalnya untuk flume: debit dicari menurut tinggi air hulu dan hilir. Tabelnya diisi dari berkas Excel atau CSV',
           'Metode baru Tabel h–Q: simpan tabel tinggi air dan debit di lokasi (diketik, ditempel, atau dari berkas Excel/CSV; templatenya bisa diunduh), lalu cukup isi bacaan h. Di luar tabel debit tidak dihitung. Bila tabel diganti, catatan lama tetap memakai tabel lamanya',
           'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama, dan metode sendiri ikut di cadangan',
