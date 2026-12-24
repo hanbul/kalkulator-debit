@@ -100,6 +100,18 @@
     .grid.cols5 { grid-template-columns: 18px 1.1fr 1fr 1fr 1fr; gap: 8px 5px; }
     .grid.cols5 .field { padding: 0 6px; font-size: 18px; }
     .grid .hint { margin: 0; }
+    .views { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid var(--field-line); border-radius: 8px; overflow: hidden; }
+    .views button { min-height: 44px; border: 0; background: var(--white); color: var(--text); font-size: 16px; cursor: pointer; }
+    .views button[aria-pressed=true] { background: #e3e6f3; font-weight: 700; }
+    .section-scroll { overflow-x: auto; background: var(--white); }
+    .section { display: block; }
+    .section .part { fill: #c5cbe9; stroke: #3f51b5; stroke-width: 1; cursor: pointer; }
+    .section .big { fill: #ffd58a; stroke: #b26a00; }
+    .section .chosen { stroke-width: 3; }
+    .section text { font-size: 12px; text-anchor: middle; fill: #333; pointer-events: none; }
+    .part-row, .part-head { grid-template-columns: 60px repeat(3, 1fr); }
+    .part-row.big span:last-child { color: #8a4b00; font-weight: 700; }
+    .part-row.chosen { background: #e3e6f3; }
     .point-adds { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
     .point-adds .action { min-height: 48px; font-size: 16px; padding: 4px 8px; }
     .notes { border-top: 1px solid var(--line); padding: 12px 0 4px; font-size: 14px; line-height: 1.4; color: #222; }
@@ -1737,7 +1749,111 @@
         };
 
         // at: urutan titik yang salah, ditandai
-        ed.drawList = function (box, open, at) {
+        var view = 'table', chosen = null, even = false; // chosen: titik di ujung pias yang dipilih di skema; even: semua pias digambar sama lebar
+        // skema penampang: satu bidang per pias, kuning bila lebih dari 1/5 debit (SNI 8066 pasal 7.2)
+        function drawSection(box, res, open) {
+          if (!res.ok) return box.appendChild(el('div', 'empty', 'Skema muncul setelah debitnya bisa dihitung: isi kedua tepi dan minimal satu titik ukur dengan kecepatan.'));
+          var W = 328, L = 8, R = 320, T = 24, B = 150, list = res.list, x0 = list[0].x, x1 = list[list.length - 1].x;
+          var deep = Math.max.apply(null, list.map(function (p) { return p.d; })), n = 0, names = list.map(function (p, i) {
+            return i === 0 || i === list.length - 1 ? 'Tepi' : p.v === undefined ? '' : String(++n);
+          });
+          function X(x) {
+            var at = (x - x0) / (x1 - x0);
+            if (even) {
+              for (var i = 1; i < bounds.length - 1 && bounds[i] < x; i++);
+              at = (i - 1 + (x - bounds[i - 1]) / (bounds[i] - bounds[i - 1])) / (bounds.length - 1);
+            }
+            return parseFloat(round(L + at * (R - L), 1));
+          }
+          function Y(d) { return parseFloat(round(T + d / deep * (B - T), 1)); }
+          function nameOf(p) { return names[list.indexOf(p)]; }
+          var speeds = list.filter(function (p) { return p.v !== undefined; });
+          var parts = res.parts.filter(function (p) { return p.area > 0; }).map(function (p) {
+            var i = speeds.indexOf(p.to), left = speeds[i - 1], right = speeds[i + 1], o = { to: p.to, area: p.area, q: p.q, share: res.Q ? p.q / res.Q : 0 };
+            if (p.from) { // mean-section: dari titik ke titik, mengikuti dasar
+              o.name = nameOf(p.from) + '–' + nameOf(p.to);
+              o.a = p.from.x;
+              o.b = p.to.x;
+              o.shape = [[o.a, 0]].concat(list.filter(function (q) { return q.x >= o.a && q.x <= o.b; }).map(function (q) { return [q.x, q.d]; }), [[o.b, 0]]);
+              o.add = (o.a + o.b) / 2;
+            } else { // mid-section: setengah jalan ke titik kiri dan kanan
+              o.name = nameOf(p.to);
+              o.a = left ? (left.x + p.to.x) / 2 : p.to.x;
+              o.b = right ? (right.x + p.to.x) / 2 : p.to.x;
+              o.shape = [[o.a, 0], [o.a, p.to.d], [o.b, p.to.d], [o.b, 0]];
+              // titik baru di sisi yang paling renggang
+              o.add = !left ? o.b : !right || p.to.x - left.x > right.x - p.to.x ? o.a : o.b;
+            }
+            o.big = o.share > 0.2 + 1e-9;
+            return o;
+          });
+          var bounds = parts.reduce(function (all, p) { return all.concat(p.a, p.b); }, [x0, x1]).sort(function (a, b) { return a - b; })
+            .filter(function (x, i, all) { return !i || x - all[i - 1] > 1e-9; });
+          var narrow = bounds.some(function (x, i) { return i && (x - bounds[i - 1]) / (x1 - x0) * (R - L) < 24; });
+          if (!narrow) even = false;
+          if (even) { // paling sedikit 34 px per pias, digeser ke samping bila tidak muat
+            W = Math.max(W, (bounds.length - 1) * 34 + 16);
+            R = W - 8;
+          }
+          var pick = parts.filter(function (p) { return p.to.i === chosen; })[0] || parts.slice().sort(function (a, b) { return b.q - a.q; })[0];
+          function choose(p) { chosen = p.to.i; change(true); }
+
+          var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+          svg.setAttribute('viewBox', '0 0 ' + W + ' 174');
+          svg.setAttribute('class', 'section');
+          svg.setAttribute('width', W > 328 ? W : '100%');
+          svg.setAttribute('role', 'img');
+          svg.setAttribute('aria-label', 'Skema penampang, ' + parts.length + ' pias');
+          function draw(tag, attrs, text) {
+            var e = document.createElementNS(NS, tag);
+            Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+            if (text) e.textContent = text;
+            return svg.appendChild(e);
+          }
+          function cls(p) { return (p.big ? ' big' : '') + (p === pick ? ' chosen' : ''); }
+          parts.filter(function (p) { return p !== pick; }).concat(pick).forEach(function (p) { // yang dipilih digambar paling atas
+            draw('polygon', { points: p.shape.map(function (c) { return X(c[0]) + ',' + Y(c[1]); }).join(' '), 'class': 'part' + cls(p) })
+              .addEventListener('click', function () { choose(p); });
+          });
+          draw('polyline', { points: list.map(function (p) { return X(p.x) + ',' + Y(p.d); }).join(' '), fill: 'none', stroke: '#5d4037', 'stroke-width': 2, 'pointer-events': 'none' });
+          var lastText = -99;
+          list.forEach(function (p, i) {
+            if (!p.d || names[i] === '' || names[i] === 'Tepi') return;
+            draw('line', { x1: X(p.x), x2: X(p.x), y1: T, y2: Y(p.d), stroke: '#333', 'stroke-dasharray': '3 3', 'pointer-events': 'none' });
+            if (X(p.x) - lastText < 16) return; // nomor yang terlalu rapat dilewati
+            lastText = X(p.x);
+            draw('text', { x: X(p.x), y: T - 8 }, names[i]);
+          });
+          parts.forEach(function (p) {
+            if (X(p.b) - X(p.a) >= 30) draw('text', { x: (X(p.a) + X(p.b)) / 2, y: 167 }, Math.round(p.share * 100) + '%');
+          });
+          var scroll = box.appendChild(el('div', 'section-scroll'));
+          scroll.appendChild(svg);
+          scroll.scrollLeft = (X(pick.a) + X(pick.b)) / 2 - scroll.clientWidth / 2;
+          if (narrow) box.appendChild(button('action secondary', even ? 'Pakai lebar sebenarnya' : 'Samakan lebar pias', function () { even = !even; change(true); })).id = 'section-even';
+          box.appendChild(el('div', 'empty', (even ? 'Semua pias digambar sama lebar, bukan menurut jarak.' : 'Lebar dan kedalaman tidak sama skalanya.') + ' Kuning: lebih dari 1/5 debit.'));
+
+          var at = round(pick.add, 2); // teks, dua desimal
+          box.appendChild(button('action secondary', '+ Titik ukur di ' + showNum(parseFloat(at)) + ' m', function () {
+            var p = ed.add();
+            p.x = p.auto = showNum(parseFloat(at));
+            open(p);
+          })).id = 'section-add';
+          var rows = box.appendChild(el('div', 'points'));
+          function line(tag, name, cells) {
+            var e = rows.appendChild(el(tag, 'point' + name));
+            cells.forEach(function (t) { e.appendChild(el('span', '', t)); });
+            return e;
+          }
+          line('div', ' head part-head', ['Pias', 'Luas (m²)', 'q (l/s)', '% Q']);
+          parts.forEach(function (p) {
+            var e = line('button', ' part-row' + cls(p), [p.name, showNum(round(p.area, 3)), showNum(round(p.q * 1000, 1)), showNum(round(p.share * 100, 1))]);
+            e.type = 'button';
+            e.addEventListener('click', function () { choose(p); });
+          });
+        }
+        ed.drawList = function (box, open, at, res) {
+          if (at !== undefined) view = 'table'; // baris yang salah ada di tabel
           var top = box.appendChild(el('div', 'pair')), m = ed.state.meter;
           function choice(id, title, options, value, onChange) {
             var select = el('select', 'field wide'), label = top.appendChild(el('label', ''));
@@ -1754,6 +1870,13 @@
           var tool = box.appendChild(button('tool' + (problem ? ' invalid' : ''), 'Alat: ' + (m.tool || 'nama belum diisi') + (problem ? '. ' + problem : m.turns ? ', ' + formulas().ranges.length + ' rumus' : ''), function () { open(m); }));
           tool.id = 'survey-tool';
 
+          var views = box.appendChild(el('div', 'views'));
+          [['table', 'Tabel'], ['section', 'Skema']].forEach(function (w) {
+            var b = views.appendChild(button('', w[1], function () { view = w[0]; change(true); }));
+            b.id = 'view-' + w[0];
+            b.setAttribute('aria-pressed', String(view === w[0]));
+          });
+          if (view === 'section') return drawSection(box, res, open);
           var list = box.appendChild(el('div', 'points'));
           function line(tag, cls, cells) {
             var e = list.appendChild(el(tag, cls));
@@ -1778,7 +1901,8 @@
           ed.state.pts.push(p);
           return p;
         };
-        ed.tidy = function () { ed.state.pts = ed.state.pts.filter(function (p) { return !isBlank(p); }); };
+        // jarak yang diusulkan skema (auto) dan belum diisi apa-apa lagi dianggap belum ada
+        ed.tidy = function () { ed.state.pts = ed.state.pts.filter(function (p) { return !isBlank(p) && !(p.auto && p.x === p.auto && isBlank(Object.assign({}, p, { x: '' }))); }); };
         ed.remove = function (p) { ed.state.pts = ed.state.pts.filter(function (q) { return q !== p; }); };
         ed.isFixed = function (p) { return isEdge(p) || p === ed.state.meter; };
         // tetangga menurut jarak: { prev, next }, atau add bila p titik terakhir sebelum tepi akhir. Titik kosong belum punya urutan
@@ -2112,7 +2236,7 @@
           var form = $('form'), top = form.scrollTop;
           form.textContent = '';
           if (r) form.appendChild(timeLabel);
-          ed.drawList(form, openPoint, badAt);
+          ed.drawList(form, openPoint, badAt, res);
           drawLevels(form);
           var last = o.previous;
           if (last && locName && isBlank()) {
@@ -2169,7 +2293,7 @@
           ed.tidy();
           recalc();
           drawList();
-          var line = from && $('form').querySelectorAll('button.point')[ed.order().indexOf(from)];
+          var line = from && $('form').querySelectorAll('button.point:not(.part-row)')[ed.order().indexOf(from)];
           if (line) line.scrollIntoView({ block: 'center' }); // titik yang baru diisi tetap terlihat
           buttons();
           tell();
@@ -2238,6 +2362,7 @@
         function goNext() {
           var near = ed.near(view), from = view;
           if (!near.next && !near.add) return showList();
+          ed.tidy();
           openPoint(near.next || ed.add(false, from));
         }
         $('prevBtn').appendChild(icon('sebelumnya'));
@@ -2954,8 +3079,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.50',
+        version: 'v3.51',
         notes: [
+          'Current meter: skema penampang dengan debit dan persen tiap pias, juga untuk titik yang rapat. Pias yang memuat lebih dari 1/5 debit berwarna kuning, dan titik ukur bisa ditambah langsung dari sana',
           'Current meter: pindah ke titik sebelum dan sesudahnya tanpa kembali ke daftar, dan urutan titik terlihat (misalnya Titik ukur 2/7)',
           'Titik ukur current meter dan pelampung ikut di Excel (lembar Titik ukur) dan di cadangan. Muka air saat mulai dan selesai bisa dicatat',
           'Metode baru Pelampung: isi penampang (1 sampai 3, dirata-rata), panjang lintasan, dan waktu tempuh. Koefisien k bisa diubah',

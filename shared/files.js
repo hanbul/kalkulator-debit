@@ -309,7 +309,8 @@
     var big = parts.filter(function (p) { return p.q > Q / 5 * (1 + 1e-9); }).sort(function (a, b) { return b.q - a.q; });
     if (big.length) {
       warnings.push(big.length + ' bagian memuat lebih dari 1/5 debit. Terbesar ' + Math.round(big[0].q / Q * 100) + '%, ' +
-        (big[0].from ? 'antara ' + short(big[0].from.x) + ' dan ' + short(big[0].to.x) + ' m' : 'di sekitar ' + short(big[0].to.x) + ' m') + '. Tambah titik ukur di sana (SNI 8066).');
+        (big[0].from ? 'antara ' + short(big[0].from.x) + ' dan ' + short(big[0].to.x) + ' m' : 'di sekitar ' + short(big[0].to.x) + ' m') + '. Tambah titik ukur di sana (SNI 8066).' +
+        (parts.filter(function (p) { return p.q > 0; }).length < 5 ? ' Perlu paling sedikit 5 bagian supaya semuanya bisa di bawah 1/5.' : ''));
     }
     // SNI 8066:2015 pasal 8.3.1
     if (deep.length) warnings.push('Kedalaman lebih dari 0,75 m sebaiknya diukur di 0,2d dan 0,8d: titik ' + places(deep) + '.');
