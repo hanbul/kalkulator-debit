@@ -91,9 +91,10 @@
     });
     return o;
   }
-  // table: tabel h–Q, hanya untuk metode tabel; units: satuan untuk pesan
-  function run(method, values, table, units) {
-    return method.table ? lookup(method, corrected(values), table, units) : root.MethodEngine.run(method, corrected(values));
+  // extra: tabel h–Q untuk metode tabel, daftar titik ukur untuk metode kecepatan–luas; units: satuan untuk pesan
+  function run(method, values, extra, units) {
+    if (method.survey) return SURVEYS[method.survey].run(extra);
+    return method.table ? lookup(method, corrected(values), extra, units) : root.MethodEngine.run(method, corrected(values));
   }
 
   // ----- tabel h–Q
@@ -200,6 +201,178 @@
     });
     return problem || few || { table: table };
   }
+  // ----- metode kecepatan–luas (current meter): isiannya daftar titik, selalu m, m/s, dan detik, disimpan sebagai teks angka
+  // { way: 'mid' | 'mean', meter?: { name, min?, ranges: [{ to?, a, b }] }, pts: [{ x, d, v? }] }
+  //   pts pertama dan terakhir = tepi air, kecepatannya 0. x = jarak dari tepi, d = kedalaman.
+  //   v = { d2, d6, d8 }: bacaan di 0,2d / 0,6d / 0,8d, masing-masing [kecepatan] atau [putaran, detik]; tanpa v = titik profil.
+  //   meter: v = a·n + b untuk n (putaran per detik) sampai to; min = n terkecil yang masih berlaku
+  var MAX_POINTS = 100, WAYS = { mid: 'Mid-section', mean: 'Mean-section' };
+  function num(v) { var n = readNum(v); return n ? parseFloat(n) : NaN; }
+  function short(n, digits) { return comma(parseFloat(n.toFixed(digits === undefined ? 2 : digits))); }
+  function refuse(message, at) { return { ok: false, invalid: [], message: message, at: at }; } // at: urutan titik yang salah
+
+  function meterProblem(meter) {
+    if (!meter || !meter.ranges || !meter.ranges.length) return 'Isi rumus alat dulu.';
+    var last = meter.min === undefined ? 0 : num(meter.min), problem = isNaN(last) || last < 0 ? 'Rumus alat: n terkecil harus angka, tidak minus.' : '';
+    meter.ranges.forEach(function (r, i) {
+      if (problem) return;
+      if (!(num(r.a) > 0) || isNaN(num(r.b))) problem = 'Rumus alat ' + (i + 1) + ': isi a (lebih dari 0) dan b.';
+      else if (r.to === undefined && i < meter.ranges.length - 1) problem = 'Rumus alat ' + (i + 1) + ': isi batas n-nya.';
+      else if (r.to !== undefined && !(num(r.to) > last)) problem = 'Rumus alat ' + (i + 1) + ': batas n harus lebih besar dari batas sebelumnya.';
+      last = num(r.to);
+    });
+    return problem;
+  }
+  // satu bacaan -> m/s; NaN bila belum lengkap. odd: penampung n di luar rentang alat
+  function pointSpeed(cell, meter, odd) {
+    if (!cell || cell.length < 2) return cell ? num(cell[0]) : NaN;
+    var turns = num(cell[0]), time = num(cell[1]), n = turns / time;
+    if (!(turns >= 0) || !(time > 0)) return NaN;
+    if (!turns) return 0; // baling-baling tidak berputar
+    var range = meter.ranges.filter(function (r) { return r.to === undefined || n <= num(r.to); })[0];
+    if (!range || n < num(meter.min)) odd.push(n);
+    range = range || meter.ranges[meter.ranges.length - 1];
+    return num(range.a) * n + num(range.b);
+  }
+  // kecepatan rata-rata satu titik ukur (SNI 8066:2015 rumus 5, 6, 7)
+  function verticalSpeed(v, meter, odd) {
+    function at(id) { return pointSpeed(v[id], meter, odd); }
+    var ids = Object.keys(v).sort().join();
+    return ids === 'd6' ? at('d6') : ids === 'd2,d8' ? (at('d2') + at('d8')) / 2 : ids === 'd2,d6,d8' ? ((at('d2') + at('d8')) / 2 + at('d6')) / 2 : NaN;
+  }
+  // list: [{ x, d, v }] urut dari tepi ke tepi, v undefined = titik profil -> bagian [{ to: titik, from?, area, q }]
+  // SNI 8066:2015 rumus 8: lebar = setengah jarak ke titik kiri dan kanan; titik profil tidak dipakai
+  function midSection(list) {
+    list = list.filter(function (p) { return p.v !== undefined; });
+    return list.map(function (p, i) {
+      var area = p.d * ((list[i + 1] || p).x - (list[i - 1] || p).x) / 2;
+      return { to: p, area: area, q: area * p.v };
+    });
+  }
+  // luas di antara dua titik ukur (melewati titik profil) × rata-rata kecepatannya
+  function meanSection(list) {
+    var parts = [], area = 0, from = list[0];
+    for (var i = 1; i < list.length; i++) {
+      area += (list[i].x - list[i - 1].x) * (list[i].d + list[i - 1].d) / 2;
+      if (list[i].v === undefined) continue;
+      parts.push({ from: from, to: list[i], area: area, q: area * (from.v + list[i].v) / 2 });
+      area = 0;
+      from = list[i];
+    }
+    return parts;
+  }
+  function total(parts, id) { return parts.reduce(function (n, p) { return n + p[id]; }, 0); }
+  // jarak dan kedalaman satu penampang -> [{ x, d }], atau { problem, at }
+  function readSection(pts, name) {
+    var list = [];
+    for (var i = 0; i < pts.length; i++) {
+      var p = { x: num(pts[i].x), d: num(pts[i].d) }, title = name(i);
+      if (isNaN(p.x)) return { problem: title + ': isi jarak dari tepi.', at: i };
+      if (!(p.d >= 0)) return { problem: title + ' (' + short(p.x) + ' m): isi kedalaman, tidak boleh minus.', at: i };
+      if (i && p.x <= list[i - 1].x) return { problem: title + ': jarak ' + short(p.x, 3) + ' m harus lebih besar dari ' + short(list[i - 1].x, 3) + ' m di titik sebelumnya.', at: i };
+      list.push(p);
+    }
+    return list;
+  }
+  function edgeName(count, name) {
+    return function (i) { return i === 0 ? 'Tepi awal' : i === count - 1 ? 'Tepi akhir' : name + ' ' + i; };
+  }
+
+  function runMeter(s) {
+    if (!s || !s.pts || s.pts.length < 3) return refuse('Isi kedua tepi dan minimal satu titik ukur.');
+    var name = edgeName(s.pts.length, 'Titik'), list = readSection(s.pts, name), last = s.pts.length - 1;
+    if (list.problem) return refuse(list.problem, list.at);
+    var odd = [], deep = [], shallow = [], unused = 0, needMeter = false;
+    for (var i = 0; i <= last; i++) {
+      var v = s.pts[i].v, p = list[i];
+      p.i = i;
+      if (!v) { if (i === 0 || i === last) p.v = 0; else unused++; continue; }
+      if (i === 0 || i === last) return refuse(name(i) + ': kecepatan di tepi dianggap 0, tidak diisi.', i);
+      if (!(p.d > 0)) return refuse(name(i) + ' (' + short(p.x) + ' m): kedalaman titik ukur harus lebih dari 0.', i);
+      if (!needMeter && Object.keys(v).some(function (id) { return v[id].length > 1; })) {
+        needMeter = true;
+        if (meterProblem(s.meter)) return refuse(meterProblem(s.meter));
+      }
+      p.v = verticalSpeed(v, s.meter, odd);
+      if (!(p.v >= 0) || Object.keys(v).some(function (id) { return num(v[id][0]) < 0; })) {
+        return refuse(name(i) + ' (' + short(p.x) + ' m): isi ' + (needMeter ? 'putaran dan detik' : 'kecepatan') + ', tidak boleh minus.', i);
+      }
+      if (p.d > 0.75 && !v.d2) deep.push(p);
+      if (p.d < 0.75 && v.d2) shallow.push(p);
+    }
+    var measured = last - 1 - unused;
+    if (!measured) return refuse('Isi minimal satu titik ukur dengan kecepatan.');
+    var parts = s.way === 'mean' ? meanSection(list) : midSection(list), Q = total(parts, 'q'), area = total(parts, 'area'), warnings = [];
+    function places(points) { return points.slice(0, 4).map(function (p) { return short(p.x); }).join('; ') + (points.length > 4 ? '; …' : '') + ' m'; }
+    // SNI 8066:2015 pasal 7.2
+    var big = parts.filter(function (p) { return p.q > Q / 5 * (1 + 1e-9); }).sort(function (a, b) { return b.q - a.q; });
+    if (big.length) {
+      warnings.push(big.length + ' bagian memuat lebih dari 1/5 debit. Terbesar ' + Math.round(big[0].q / Q * 100) + '%, ' +
+        (big[0].from ? 'antara ' + short(big[0].from.x) + ' dan ' + short(big[0].to.x) + ' m' : 'di sekitar ' + short(big[0].to.x) + ' m') + '. Tambah titik ukur di sana (SNI 8066).');
+    }
+    // SNI 8066:2015 pasal 8.3.1
+    if (deep.length) warnings.push('Kedalaman lebih dari 0,75 m sebaiknya diukur di 0,2d dan 0,8d: titik ' + places(deep) + '.');
+    if (shallow.length) warnings.push('Kedalaman kurang dari 0,75 m sebaiknya diukur di 0,6d: titik ' + places(shallow) + '.');
+    if (odd.length) warnings.push('Putaran di luar rentang rumus alat: ' + odd.slice(0, 4).map(function (n) { return short(n, 3); }).join('; ') + ' putaran/detik.');
+    if (unused && s.way !== 'mean') warnings.push(unused + ' titik profil tidak dipakai di mid-section.');
+    return surveyResult(Q, area, WAYS[s.way] + ', ' + measured + ' titik ukur', warnings, parts, list);
+  }
+  function surveyResult(Q, area, text, warnings, parts, list) {
+    var speed = area ? Q / area : 0;
+    return {
+      ok: true, Q: Q, litersPerSecond: Q * 1000, area: area, speed: speed, warnings: warnings, parts: parts, list: list,
+      flowType: text + ', luas ' + short(area, 3) + ' m², v rata-rata ' + short(speed, 3) + ' m/s'
+    };
+  }
+  function packSurvey(method, s) {
+    var res = method && method.survey ? SURVEYS[method.survey].run(s) : { ok: false };
+    return res.ok ? SURVEYS[method.survey].pack(s) + '|luas_m2=' + res.area.toFixed(4) + '|v_m/s=' + res.speed.toFixed(4) : '';
+  }
+
+  // dari cadangan: hanya bentuk yang dikenal dan angka yang sah; null bila ada yang salah
+  function strict(read) {
+    return function (s) { try { return read(s); } catch (e) { return null; } };
+  }
+  function need(v) {
+    var n = typeof v === 'string' || typeof v === 'number' ? readNum(v) : null;
+    if (!n) throw new Error('bukan angka');
+    return n;
+  }
+  function listOf(a, max, read) {
+    if (!Array.isArray(a) || !a.length || a.length > max) throw new Error('bukan daftar');
+    return a.map(read);
+  }
+  function readPoint(p) { return { x: need(p.x), d: need(p.d) }; }
+  function readMeterSurvey(s) {
+    if (!Object.prototype.hasOwnProperty.call(WAYS, s.way)) return null;
+    var out = { way: s.way };
+    if (s.meter) {
+      out.meter = { name: String(s.meter.name || '').slice(0, 60), ranges: listOf(s.meter.ranges, 3, function (r) {
+        var o = {};
+        if (r.to !== undefined) o.to = need(r.to);
+        o.a = need(r.a);
+        o.b = need(r.b);
+        return o;
+      }) };
+      if (s.meter.min !== undefined) out.meter.min = need(s.meter.min);
+    }
+    out.pts = listOf(s.pts, MAX_POINTS, function (p) {
+      var o = readPoint(p);
+      if (p.v) {
+        o.v = {};
+        ['d2', 'd6', 'd8'].forEach(function (id) { if (p.v[id]) o.v[id] = listOf(p.v[id], 2, need); });
+      }
+      return o;
+    });
+    return out;
+  }
+  // run: hasil seperti metode lain, ditambah area, speed, parts, dan list; read: dari cadangan; pack: teks untuk kolom parameter
+  var SURVEYS = {
+    meter: {
+      run: runMeter, read: strict(readMeterSurvey),
+      pack: function (s) { return 'cara=' + WAYS[s.way].toLowerCase() + '|titik=' + s.pts.filter(function (p) { return p.v; }).length; }
+    }
+  };
   // kebalikan readTable: baris sel berisi angka cm dan l/s, sel kosong = ''
   function tableRows(table) {
     var body = table.h.map(function (h, i) { return [h].concat(table.q[i]).map(function (v) { return v === null ? '' : v; }); });
@@ -286,7 +459,7 @@
   // locs: daftar lokasi, untuk memisahkan "BMK1 ka" menjadi BMK1 dan ka
   function logRow(r, methods, locs) {
     var sub = subOf(locs, r.loc);
-    return [new Date(r.t), root.KDStore.building(r.loc, sub), sub, r.m + '@' + r.ver, packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r), r.by || ''];
+    return [new Date(r.t), root.KDStore.building(r.loc, sub), sub, r.m + '@' + r.ver, r.survey ? packSurvey(methods[r.m + '@' + r.ver], r.survey) : packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r), r.by || ''];
   }
 
   // ----- CSV: pemisah kolom ";", desimal selalu titik, tanpa pemisah ribuan
@@ -475,9 +648,11 @@
         if (r.table && data.tables && data.tables[r.table]) tables[r.table] = data.tables[r.table];
       });
       tables = Object.keys(tables).map(function (id) { return tables[id]; });
+      var surveyed = rows.some(function (r) { return r.survey; }) ||
+        Object.keys(data.locations).some(function (name) { var m = methods[data.locations[name].method]; return m && m.survey; });
       var json = {
-        // 2 = berisi metode sendiri, 3 = berisi tabel h–Q; aplikasi yang lebih lama menolaknya dan meminta pembaruan
-        format: 'kalkulator-debit', version: tables.length ? 3 : own.length ? 2 : 1, created: new Date().toISOString(),
+        // 2 = berisi metode sendiri, 3 = berisi tabel h–Q, 4 = berisi pengukuran kecepatan–luas; aplikasi yang lebih lama menolaknya dan meminta pembaruan
+        format: 'kalkulator-debit', version: surveyed ? 4 : tables.length ? 3 : own.length ? 2 : 1, created: new Date().toISOString(),
         from: options.from || '', to: options.to || '',
         locations: Object.keys(data.locations).map(function (name) {
           return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub, units: data.locations[name].units, sharedH1: data.locations[name].sharedH1, table: data.locations[name].table };
@@ -577,7 +752,7 @@
     var m = methods[r.m + '@' + r.ver] || methods[r.m];
     delete r.recalc;
     if (!m || m.version !== r.ver || (m.table && !tableFits(m, tables[r.table]))) return 'lewat';
-    var res = run(m, r.in, tables[r.table]);
+    var res = run(m, r.in, m.survey ? r.survey : tables[r.table]);
     var ls = res.ok ? numberOrNull(res.litersPerSecond) : null;
     if (ls === r.ls || (ls !== null && r.ls !== null && Math.abs(ls - r.ls) <= 1e-6 * Math.max(1, Math.abs(ls)))) return 'cocok';
     r.recalc = ls;
@@ -594,7 +769,7 @@
       var json;
       try { json = JSON.parse(new TextDecoder().decode(files['data.json'])); } catch (e) { json = null; }
       if (!isObject(json) || json.format !== 'kalkulator-debit') throw new Error('Ini bukan cadangan Kalkulator Debit.');
-      if ([1, 2, 3].indexOf(json.version) < 0) throw new Error('Cadangan dibuat oleh aplikasi yang lebih baru. Perbarui aplikasi dulu.');
+      if ([1, 2, 3, 4].indexOf(json.version) < 0) throw new Error('Cadangan dibuat oleh aplikasi yang lebih baru. Perbarui aplikasi dulu.');
       var out = { from: String(json.from || ''), to: String(json.to || ''), locations: [], measurements: [], photos: [], own: [], tables: [], methods: Object.create(null), skipped: [], different: 0, unchecked: 0 };
 
       // metode sendiri diperiksa seperti saat diimpor satu per satu
@@ -647,6 +822,8 @@
         var ok = values && typeof r.id === 'string' && r.id && !seen[r.id] && typeof r.m === 'string' && typeof r.ver === 'string' &&
           typeof r.loc === 'string' && isTime(r.t);
         if (!ok) return out.skipped.push('Catatan ke-' + (i + 1) + (isObject(r) && r.t ? ' (' + r.t + ')' : '') + ': isi tidak benar');
+        var m = known[r.m + '@' + r.ver] || known[r.m], survey = m && m.survey && SURVEYS[m.survey].read(r.survey);
+        if (m && m.survey && !survey) return out.skipped.push('Catatan ke-' + (i + 1) + ' (' + r.t + '): daftar titik ukur tidak benar');
         seen[r.id] = true;
         var row = {
           id: r.id, t: r.t, loc: r.loc, m: r.m, ver: r.ver, in: values, Q: numberOrNull(r.Q), ls: numberOrNull(r.ls),
@@ -655,6 +832,7 @@
         };
         if (isTime(r.edited)) row.edited = r.edited;
         if (typeof r.by === 'string' && r.by) row.by = r.by;
+        if (survey) row.survey = survey;
         var check = recalculate(Object.assign(row, { table: r.table }), known, tables);
         if (tables[r.table]) row.table = tables[r.table].id; else delete row.table;
         if (check === 'beda') out.different++;
@@ -817,7 +995,7 @@
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
     units: UNITS, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
