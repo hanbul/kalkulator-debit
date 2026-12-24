@@ -1,23 +1,26 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
-// locations:    { name, method, values, sub?, units?, sharedH1? }
+// locations:    { name, method, values, sub?, units?, sharedH1?, table? }
+//   table = id tabel h–Q yang sedang dipakai, hanya untuk metode tabel
 //   sharedH1 = peilschaal hulu dipakai bersama, sama untuk satu bangunan
 //   values selalu cm; units = satuan tampilan yang bukan bawaan, lihat UNITS di files.js
 //   sub = kode sub-lokasi yang diketik pengguna ("ka", "ki2"); name = bangunan + ' ' + sub ("BMK1 ka").
 //   Tanpa sub, lokasi itu bangunannya sendiri. Catatan hanya menyimpan name.
 //   values = dimensi + koreksi peilschaal (h1_nol, h1_miring, h2_nol, h2_miring; tidak ada = 0)
 //     + batas wajar bacaan (h1_min, h1_max; tidak ada = 0 dan 100)
-// measurements: { id, t, loc, m, ver, in, Q, ls, note, warn, read, photo, recalc?, edited?, by? }
+// measurements: { id, t, loc, m, ver, in, Q, ls, note, warn, read, photo, recalc?, edited?, by?, table? }
 //   t = waktu ISO (UTC); loc = '' untuk hitung cepat; ver = versi metode;
 //   in = bacaan + dimensi menurut nama, dan koreksi peilschaal bila bukan 0; read = cara baca; photo = id foto atau null;
 //   recalc = Q hasil hitung ulang (l/s), hanya bila berbeda saat impor;
 //   edited = waktu terakhir catatan diubah, hanya bila pernah diubah;
-//   by = nama pengamat, hanya bila diisi di Setelan
+//   by = nama pengamat, hanya bila diisi di Setelan; table = id tabel h–Q yang dipakai saat mencatat
 // photos:       { id, type, blob } — disiapkan untuk fase 6
 // meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama bangunan yang disematkan, berurutan;
 //               'settings': setelan aplikasi { gap, by };
 //               'method:<id>@<versi>': metode buatan pengguna { id, ver, text, hidden? },
-//               text = isi berkas YAML apa adanya; hidden = sudah dihapus dari pilihan, disimpan untuk catatan lama
+//               text = isi berkas YAML apa adanya; hidden = sudah dihapus dari pilihan, disimpan untuk catatan lama;
+//               'tabel:<id>': tabel h–Q { id, h, h2?, q }, selalu cm dan l/s. Isinya tidak pernah diubah:
+//               tabel yang diganti mendapat id baru dan yang lama tetap ada untuk catatan lama
 (function (root) {
   'use strict';
 
@@ -133,6 +136,7 @@
         if (r.sub) o[r.name].sub = r.sub;
         if (r.units) o[r.name].units = r.units;
         if (r.sharedH1) o[r.name].sharedH1 = true;
+        if (r.table) o[r.name].table = r.table;
       });
       return o;
     });
@@ -169,6 +173,7 @@
   // loc.subs (hanya lokasi baru): beberapa kode sekaligus dengan isi yang sama; semua tersimpan atau tidak sama sekali.
   // Riwayat pengukuran ikut ke nama baru. Nama bangunan diganti untuk semua sub-lokasinya.
   // loc.sharedH1 (bila diisi) berlaku untuk seluruh bangunan.
+  // loc.newTable (bila diisi): tabel h–Q baru, disimpan bersama lokasinya; loc.table = id-nya.
   // Hasil false bila nama sudah dipakai lokasi lain.
   function saveLocation(base, loc, oldName) {
     return transact(['locations', 'measurements', 'meta'], 'readwrite', function (tx, set) {
@@ -179,6 +184,7 @@
         if (sub) row.sub = sub;
         if (from.units && Object.keys(from.units).length) row.units = from.units;
         setShared(row, loc.sharedH1 === undefined ? from.sharedH1 : loc.sharedH1);
+        if (from.table) row.table = from.table;
         return { from: to, row: row };
       }
       function setShared(row, on) { if (on) row.sharedH1 = true; else delete row.sharedH1; }
@@ -195,6 +201,7 @@
           rows.some(function (r) { return froms.indexOf(r.name) < 0 && names.indexOf(r.name) >= 0; });
         if (taken) return set(false);
         set(true);
+        if (loc.newTable) putTable(tx, loc.newTable);
         moves.forEach(function (m) { if (m.from) ls.delete(m.from); });
         moves.forEach(function (m) { ls.put(m.row); });
         if (loc.sharedH1 !== undefined) rows.forEach(function (r) {
@@ -275,6 +282,17 @@
       s.put({ k: 'method:' + v.id + '@' + v.ver, v: v });
     });
   }
+  // semua tabel h–Q yang tersimpan, menurut id
+  function tables() {
+    return transact(['meta'], 'readonly', function (tx, set) {
+      tx.objectStore('meta').getAll(root.IDBKeyRange.bound('tabel:', 'tabel:\uffff')).onsuccess = function (e) {
+        var o = Object.create(null);
+        e.target.result.forEach(function (r) { o[r.v.id] = r.v; });
+        set(o);
+      };
+    });
+  }
+  function putTable(tx, table) { tx.objectStore('meta').put({ k: 'tabel:' + table.id, v: table }); }
   function removeMethod(id) { return write('meta', function (s) { s.delete(methodRange(id)); }); }
 
   function addMeasurement(row) { return write('measurements', function (s) { s.add(row); }); }
@@ -290,12 +308,13 @@
   }
   function clearMeasurements() { return write('measurements', function (s) { s.clear(); }); }
 
-  // data: { locations: [{name,...}], measurements: [...], photos: [...], own?: [{ id, ver, text, hidden? }] }
+  // data: { locations: [{name,...}], measurements: [...], photos: [...], own?: [{ id, ver, text, hidden? }], tables?: [{ id, h, h2?, q }] }
   // replace = true: isi lama diganti seluruhnya; false: hanya menambah yang belum ada
   // metode sendiri yang tidak ada di data tidak pernah dihapus
   function importData(data, replace) {
     return transact(DATA.concat('meta'), 'readwrite', function (tx) {
       var meta = tx.objectStore('meta'), own = data.own || [];
+      (data.tables || []).forEach(function (t) { putTable(tx, t); }); // id yang sama selalu berisi sama
       if (replace) own.forEach(function (v) { meta.delete(methodRange(v.id)); });
       own.forEach(function (v) {
         var key = 'method:' + v.id + '@' + v.ver;
@@ -315,7 +334,7 @@
   root.KDStore = {
     settings: settings, saveSettings: saveSettings, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
-    ownMethods: ownMethods, saveMethod: saveMethod, removeMethod: removeMethod,
+    tables: tables, ownMethods: ownMethods, saveMethod: saveMethod, removeMethod: removeMethod,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
     close: function () { db.close(); }

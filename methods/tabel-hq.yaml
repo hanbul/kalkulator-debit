@@ -1,0 +1,32 @@
+# Metode: tabel h–Q. Debit dibaca dari tabel yang disimpan di setiap lokasi.
+# Tidak ada rumus di sini: pencarian di tabel ada di shared/files.js (lookup).
+id: tabel-hq
+version: "1.0"  # naikkan bila cara menghitung di antara titik berubah; dicatat di setiap pengukuran
+name: Tabel h–Q
+description: >
+  Debit dicari di tabel tinggi air dan debit milik lokasi, misalnya hasil
+  kalibrasi. Di antara dua titik tabel dipakai garis lurus. Di luar tabel
+  debit tidak dihitung.
+
+
+  h di tabel adalah angka yang terbaca di peilschaal. Bila h di tabel adalah
+  tinggi air sebenarnya, isi titik nol dan kemiringan peilschaal di lokasi:
+  bacaan dikoreksi dulu, baru dicari di tabel.
+
+
+  Garis lurus sedikit memperbesar debit bila jarak titiknya jauh. Untuk aliran
+  di atas ambang: jarak 10 ke 15 cm sekitar 1,5 %, 10 ke 20 cm sekitar 4 %,
+  0 ke 10 cm sampai 41 %. Pakai jarak paling jauh 5 cm, lebih rapat di dekat 0.
+reference: "Tabel diisi pengguna untuk setiap lokasi, misalnya dari kalibrasi atau tabel debit bangunan."
+
+table: [h1]  # bacaan yang dicari di tabel; satu = h dan Q
+
+variables:
+  dynamic:
+    - { id: h1, label: "Bacaan tinggi air (h)", unit: cm }
+  static: []
+
+display:
+  main: { value: litersPerSecond, decimals: 2, unit: "l/s" }
+  lines:
+    - "Q = {Q:4} m³/s"

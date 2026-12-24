@@ -373,13 +373,111 @@
       await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods, {})), methods), 'Baris judul');
     }
 
+    async function testTable(methods) {
+      const hq = methods['tabel-hq'], two = { ...hq, table: ['h1', 'h2'] };
+      const rows = text => text.split('\n').map((l, i) => ({ n: i + 1, cells: l.split(';') }));
+      const read = (text, dua, units) => F.readTable(rows(text), !!dua, units);
+      const good = '10;31,6\n15;58.1\n20;89,4';
+      const table = read(good).table;
+      eq('tabel: koma dan titik', table, { h: [10, 15, 20], q: [31.6, 58.1, 89.4] });
+      eq('tabel: satuan m dan m³/s', read('0,1;0,0316\n0,15;0,0581\n0,2;0,0894', false, { level: 'm', q: 'm³/s' }).table, table);
+      eq('tabel: Q sama dan h minus boleh', read('-5;0\n0;0\n5;2').table, { h: [-5, 0, 5], q: [0, 0, 2] });
+      const no = (name, text, part, dua) => { const r = read(text, dua); log(!!r.problem && r.problem.includes(part), 'tabel ditolak: ' + name + (r.problem && r.problem.includes(part) ? '' : ' — ' + JSON.stringify(r))); };
+      no('dua titik', '10;1\n20;2', 'minimal 3 titik, baru ada 2');
+      no('kosong sama sekali', '', 'h kosong');
+      no('h ganda', '10;1\n10;2\n20;3', 'Baris 2: h 10 tertulis dua kali');
+      no('h tidak urut', '10;1\n30;2\n20,5;3', 'Baris 3: h 20,5 harus lebih besar dari h sebelumnya (30)');
+      no('Q turun', '10;5\n15;4\n20;9', 'Baris 2: Q (4) lebih kecil dari di atasnya (5)');
+      no('Q minus', '10;-1\n15;4\n20;9', 'Baris 1: Q tidak boleh minus');
+      no('Q kosong', '10;1\n15;\n20;9', 'Baris 2: Q kosong');
+      no('h kosong', '10;1\n;4\n20;9', 'Baris 2: h kosong');
+      no('koma dan titik sekaligus', '10;1\n15;1.117,89\n20;9', 'Baris 2: Q "1.117,89" bukan angka');
+      no('huruf', '10;1\n15a;2\n20;9', 'Baris 2: h "15a" bukan angka');
+      no('angka terlalu besar', '10;1\n15;99999999999\n20;9', 'bukan angka');
+      no('salah ketik disebut lebih dulu dari jumlah titik', '10;1\n15;x', 'Baris 2');
+      no('lebih dari 300', Array.from({ length: 301 }, (_, i) => i + ';' + i).join('\n'), 'paling banyak 300');
+      eq('tabel: 300 titik diterima', read(Array.from({ length: 300 }, (_, i) => i + ';' + i).join('\n')).table.h.length, 300);
+
+      const at = (h1, more, t, units) => { const r = F.run(hq, { h1, ...more }, t === undefined ? table : t, units); return r.ok ? Math.round(r.litersPerSecond * 1e6) / 1e6 : r.message; };
+      eq('tabel: tepat di titik', ['10', '15', '20'].map(h => at(h)), [31.6, 58.1, 89.4]);
+      eq('tabel: garis lurus', [at('12.5'), at('19')], [44.85, 83.14]);
+      eq('tabel: sama dengan interpolasi mesin hitung', Array.from({ length: 101 }, (_, i) => 10 + i / 10).every(h => Math.abs(at(String(h)) - MethodEngine.interp1(table.h, table.q, h).v) < 1e-5), true);
+      eq('tabel: Q dalam m³/s dan keterangan', [F.run(hq, { h1: '10' }, table).Q, F.run(hq, { h1: '10' }, table).flowType, F.run(hq, { h1: '12' }, table).flowType], [0.0316, 'Titik tabel: 10 cm = 31,6 l/s', 'Titik tabel: 10 cm = 31,6 l/s, 15 cm = 58,1 l/s']);
+      eq('tabel: di luar', [at('9.99'), at('20.1', {}, undefined, { level: 'm' })], ['Debit tidak dihitung: h 9,99 cm di luar tabel (10 s.d. 20 cm).', 'Debit tidak dihitung: h 0,201 m di luar tabel (0,1 s.d. 0,2 m).']);
+      eq('tabel: tidak ada', at('12', {}, null), 'Tabel debit untuk lokasi ini tidak ada.');
+      eq('tabel: titik nol dan kemiringan', [at('17', { h1_nol: '2' }), at(String(15 * Math.sqrt(2)), { h1_miring: '1' })], [58.1, 58.1]);
+      eq('tabel: isian lokasi tanpa batas wajar', [F.locationVars(hq).map(v => v.id), F.rangeWarning(hq, {}, { h1: '150' })], [['h1_nol', 'h1_miring'], '']);
+
+      // dua arah: h hulu ke bawah, h hilir ke kanan, sel kosong = tidak mungkin
+      const flume = ';0;10;20\n20;100;90;\n30;200;190;150\n40;320;310;280';
+      const t2 = read(flume, true).table;
+      eq('dua arah: terbaca', t2, { h: [20, 30, 40], h2: [0, 10, 20], q: [[100, 90, null], [200, 190, 150], [320, 310, 280]] });
+      const q2 = (h1, h2) => { const r = F.run(two, { h1, h2 }, t2); return r.ok ? r.litersPerSecond : r.message; };
+      eq('dua arah: titik, tengah, dan sejajar', [q2('30', '20'), q2('35', '15'), q2('35', '0'), q2('30', '5')], [150, 232.5, 260, 195]);
+      eq('dua arah: debit turun bila hilir naik', [0, 5, 10, 15, 20].map(h => q2('40', String(h))), [320, 315, 310, 295, 280]);
+      log(q2('25', '15').includes('kosong') && q2('20', '20').includes('kosong'), 'dua arah: di sebelah sel kosong tidak dihitung');
+      eq('dua arah: sel kosong tidak mengganggu titik di sebelahnya', [q2('20', '10'), q2('30', '15')], [90, 170]);
+      eq('dua arah: di luar', q2('41', '25'), 'Debit tidak dihitung: h hulu 41 cm di luar tabel (20 s.d. 40 cm), h hilir 25 cm di luar tabel (0 s.d. 20 cm).');
+      no('dua arah: Q naik saat hilir naik', ';0;10\n20;100;101\n30;200;190\n40;300;290', 'Baris 2: Q di kolom 3 (101) lebih besar dari di kirinya', true);
+      no('dua arah: Q turun saat hulu naik', ';0;10\n20;100;90\n30;200;80\n40;300;290', 'Baris 3: Q di kolom 3 (80) lebih kecil', true);
+      no('dua arah: Q naik melewati sel kosong', ';0;10;20\n20;100;;110\n30;200;190;180\n40;300;290;280', 'lebih besar', true);
+      no('dua arah: h hilir tidak urut', ';10;0\n20;100;90\n30;200;190\n40;300;290', 'h hilir 0 harus lebih besar', true);
+      no('dua arah: satu kolom', ';0;\n20;100\n30;200\n40;300', 'minimal 2 kolom', true);
+      eq('satu arah dan dua arah tidak tertukar', [F.run(two, { h1: '15', h2: '0' }, table).ok, F.run(hq, { h1: '30' }, t2).ok], [false, false]);
+
+      // simpan, ganti tabel, cadangan, pulih
+      await wipe();
+      await S.open(DB, {});
+      const T1 = { id: 't-1', ...table }, T2 = { id: 't-2', h: [10, 20, 30], q: [1, 2, 3] };
+      const loc = (t, more) => ({ method: 'tabel-hq', values: { h1_nol: '0', h1_miring: '0' }, table: t.id, newTable: t, ...more });
+      await S.saveLocation('S1', loc(T1, { sub: 'ka', subs: ['ka', 'ki'] }), null);
+      eq('tabel: tersimpan untuk semua sub-lokasi', Object.values(await S.locations()).map(l => l.table), ['t-1', 't-1']);
+      eq('tabel: nama bentrok tidak menyimpan tabel', [await S.saveLocation('S1', loc(T2, { sub: 'ka' }), null), Object.keys(await S.tables())], [false, ['t-1']]);
+      const row = rec({ id: 'r1', loc: 'S1 ka', m: 'tabel-hq', in: { h1: '12.5' }, Q: 0.04485, ls: 44.85, note: 'x', table: 't-1' });
+      await S.addMeasurement(row);
+      await S.saveLocation('S2', loc(T2, { sub: 'ka' }), 'S1 ka');
+      const now = await S.locations();
+      eq('tabel: diganti, ikut ganti nama bangunan, yang lama tetap ada', [now['S2 ka'].table, now['S2 ki'].table, Object.keys(await S.tables()).sort()], ['t-2', 't-1', ['t-1', 't-2']]);
+      eq('tabel: catatan lama memakai tabel lama', (await S.measurements())[0].table, 't-1');
+      const data = async () => ({ locations: await S.locations(), measurements: await S.measurements(), photos: [], tables: await S.tables() });
+      const before = await data(), file = await bytes(await F.backup(before, methods, {}));
+      const json = JSON.parse(new TextDecoder().decode((await F.unzip(file))['data.json']));
+      eq('tabel: cadangan versi 3', [json.version, json.tables.length], [3, 2]);
+      S.close();
+      await wipe();
+      await S.open(DB, {});
+      const b = await F.readBackup(file, methods, {});
+      eq('tabel: Q cocok saat dipulihkan', [b.different, b.unchecked, b.skipped], [0, 0, []]);
+      await S.importData(b, true);
+      const after = await data(), sorted = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k].id, o[k].h, o[k].q]));
+      eq('tabel: ekspor, hapus, impor: tabel sama', sorted(after.tables), sorted(before.tables));
+      eq('tabel: ekspor, hapus, impor: Q sama', F.run(hq, after.measurements[0].in, after.tables[after.measurements[0].table]).litersPerSecond, F.run(hq, row.in, table).litersPerSecond);
+      eq('tabel: lokasi sama', Object.keys(after.locations).every(n => F.sameLocation(after.locations[n], before.locations[n])), true);
+      const clash = await F.readBackup(file, methods, { 't-1': { id: 't-1', h: [1, 2, 3], q: [1, 2, 3] } });
+      const other = clash.tables.find(t => t.h[1] === 15);
+      log(other.id !== 't-1' && clash.measurements[0].table === other.id && clash.different === 0, 'tabel: id sama tetapi isi lain tidak tertukar');
+      const broken = async change => { const j = JSON.parse(JSON.stringify(json)); change(j); return F.readBackup(await bytes(F.zip([{ name: 'data.json', data: JSON.stringify(j) }])), methods, {}); };
+      let x = await broken(j => { j.tables.find(t => t.id === 't-1').q[1] = 5; });
+      eq('tabel rusak di cadangan: dilewati, catatannya tetap', [x.tables.length, x.locations.length, x.measurements.length, x.unchecked, x.skipped.length, x.measurements[0].table], [1, 1, 1, 1, 2, undefined]);
+      for (const t of [null, { id: 'z' }, { id: 'z', h: [1, 2, 3], q: [1, 2] }, { id: 'z', h: [1, 2, 3], h2: [1, 2], q: [1, 2, 3] }]) {
+        x = await broken(j => { j.tables.push(t); });
+        eq('tabel cacat dilewati: ' + JSON.stringify(t), [x.tables.length, x.skipped.length], [2, 1]);
+      }
+      const csvText = F.locationsCsv(before.locations, methods);
+      eq('tabel: CSV lokasi mempertahankan tabel di ponsel', F.readLocations(enc(csvText), methods, before.locations).map(l => l.table), ['t-2', 't-1']);
+      log(F.readLocations(enc(csvText), methods, {}).every(l => l.error && l.error.includes('tabel debit tidak ada')), 'tabel: CSV lokasi tanpa tabel ditolak');
+      eq('cadangan tanpa tabel tetap versi 1', JSON.parse(new TextDecoder().decode((await F.unzip(await bytes(await F.backup({ locations: {}, measurements: [rec()], photos: [], tables: before.tables }, methods, {}))))['data.json'])).version, 1);
+      S.close();
+    }
+
     (async () => {
       try {
         await testStore();
         const methods = {};
-        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum']) methods[id] = await fetchMethod(id);
+        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum', 'tabel-hq']) methods[id] = await fetchMethod(id);
         await testExport(methods);
         await testImport(methods);
+        await testTable(methods);
       } catch (e) { log(false, 'berhenti: ' + e.message); }
       await wipe();
       const h = document.createElement('h1');

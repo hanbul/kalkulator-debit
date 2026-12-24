@@ -41,7 +41,8 @@
   function locationVars(method) {
     var fixed = method.variables.static;
     return fixed.filter(function (v) { return !isZero(v); }).concat(fixed.filter(isZero), gaugeVars(method),
-      method.variables.dynamic.some(function (v) { return v.id === 'h1'; }) ? RANGE : []);
+      // metode tabel: batasnya tabel itu sendiri
+      !method.table && method.variables.dynamic.some(function (v) { return v.id === 'h1'; }) ? RANGE : []);
   }
   // semua parameter yang mungkin tersimpan, untuk nama dan satuannya
   function allVars(method) { return methodVars(method).concat(GAUGE, RANGE); }
@@ -64,11 +65,11 @@
     var size = v.id !== 'h0' && method.variables.static.some(function (s) { return s.id === v.id; });
     return units && units[size ? 'size' : 'level'] || 'cm';
   }
-  // teks angka antar satuan; selain cm <-> m dikembalikan apa adanya. toPrecision membuang sisa pembulatan komputer
+  // teks angka antar satuan; selain cm <-> m dan l/s <-> m³/s dikembalikan apa adanya. toPrecision membuang sisa pembulatan komputer
   function convert(text, from, to) {
-    var n = readNum(text), toCm = from === 'm' && to === 'cm', toM = from === 'cm' && to === 'm';
-    if (!n || !(toCm || toM)) return text;
-    return String(parseFloat((toCm ? n * 100 : n / 100).toPrecision(12)));
+    var n = readNum(text), up = { 'm>cm': 100, 'm³/s>l/s': 1000 }[from + '>' + to], down = { 'cm>m': 100, 'l/s>m³/s': 1000 }[from + '>' + to];
+    if (!n || !(up || down)) return text;
+    return String(parseFloat((up ? n * up : n / down).toPrecision(12)));
   }
   function unitsText(units) {
     return UNITS.map(function (x) { return x.label.toLowerCase() + ' ' + (units && units[x.id] || x.options[0]); }).join(', ');
@@ -90,7 +91,121 @@
     });
     return o;
   }
-  function run(method, values) { return root.MethodEngine.run(method, corrected(values)); }
+  // table: tabel h–Q, hanya untuk metode tabel; units: satuan untuk pesan
+  function run(method, values, table, units) {
+    return method.table ? lookup(method, corrected(values), table, units) : root.MethodEngine.run(method, corrected(values));
+  }
+
+  // ----- tabel h–Q
+  // { h: [cm], q: [l/s] }, atau dua arah { h: [hulu], h2: [hilir], q: [[l/s atau null]] } dengan satu baris q per h
+  var MIN_ROWS = 3, MAX_ROWS = 300, MAX_COLS = 100;
+  function comma(n) { return String(n).replace('.', ','); }
+  function tableFits(method, table) { return !!table && method.table.length === (table.h2 ? 2 : 1); }
+
+  // letak x di antara angka yang urut naik: { a, b, t }; null bila di luar. Tepat di satu titik: a = b
+  function between(list, x) {
+    for (var i = 0; i < list.length; i++) {
+      if (x === list[i]) return { a: i, b: i, t: 0 };
+      if (x < list[i]) return i ? { a: i - 1, b: i, t: (x - list[i - 1]) / (list[i] - list[i - 1]) } : null;
+    }
+    return null;
+  }
+  function pair(at) { return at.a === at.b ? [at.a] : [at.a, at.b]; }
+
+  // Garis lurus di antara titik. Di luar tabel, atau di sebelah sel kosong, debit tidak dihitung.
+  function lookup(method, values, table, units) {
+    if (!tableFits(method, table)) return { ok: false, invalid: [], message: 'Tabel debit untuk lokasi ini tidak ada.' };
+    var unit = units && units.level || 'cm', at = [], problems = [], invalid = [];
+    method.table.forEach(function (id, i) {
+      var list = i ? table.h2 : table.h, n = parseFloat(values[id]), name = table.h2 ? (i ? 'h hilir ' : 'h hulu ') : 'h ';
+      function show(v) { return comma(convert(v, 'cm', unit)); }
+      at[i] = between(list, n);
+      if (at[i]) return;
+      invalid.push(id);
+      problems.push(name + (isNaN(n) ? 'kosong' : show(n) + ' ' + unit + ' di luar tabel (' + show(list[0]) + ' s.d. ' + show(list[list.length - 1]) + ' ' + unit + ')'));
+    });
+    if (problems.length) return { ok: false, invalid: invalid, message: 'Debit tidak dihitung: ' + problems.join(', ') + '.' };
+    var rows = pair(at[0]), cols = at[1] && pair(at[1]), note;
+    function mix(list, t) { return list.length > 1 ? list[0] + (list[1] - list[0]) * t : list[0]; }
+    if (cols) {
+      if (rows.some(function (r) { return cols.some(function (c) { return table.q[r][c] === null; }); })) {
+        return { ok: false, invalid: method.table.slice(), message: 'Debit tidak dihitung: sel tabel di sekitar bacaan ini kosong.' };
+      }
+      note = rows.map(function (r) {
+        return 'hulu ' + comma(table.h[r]) + ' cm: ' + cols.map(function (c) { return 'hilir ' + comma(table.h2[c]) + ' cm = ' + comma(table.q[r][c]) + ' l/s'; }).join(', ');
+      }).join('; ');
+    } else note = rows.map(function (r) { return comma(table.h[r]) + ' cm = ' + comma(table.q[r]) + ' l/s'; }).join(', ');
+    var ls = mix(rows.map(function (r) { return cols ? mix(cols.map(function (c) { return table.q[r][c]; }), at[1].t) : table.q[r]; }), at[0].t);
+    return { ok: true, warning: null, warnings: [], Q: ls / 1000, litersPerSecond: ls, flowType: 'Titik tabel: ' + note };
+  }
+
+  // Baris teks -> tabel yang sudah diperiksa: { table } atau { problem, row, col }.
+  // rows: [{ n: nomor baris untuk pesan, cells: [teks] }]; dua arah: baris pertama berisi h hilir mulai sel kedua.
+  // units: { level, q } satuan yang diketik; bawaan cm dan l/s
+  function readTable(rows, two, units) {
+    var level = units && units.level || 'cm', flow = units && units.q || 'l/s', problem = null;
+    function stop(row, col, text) { if (!problem) problem = { problem: (row ? 'Baris ' + row.n + ': ' : '') + text, row: row ? rows.indexOf(row) : -1, col: col }; }
+    function raw(row, col) { return String(row.cells[col] === undefined ? '' : row.cells[col]).trim(); }
+    // angka dalam cm atau l/s; null bila kosong atau salah
+    function read(row, col, name, isQ, mayBeEmpty) {
+      var text = readNum(raw(row, col)), n;
+      if (text === '') { if (!mayBeEmpty) stop(row, col, name + ' kosong.'); return null; }
+      n = text === null ? NaN : Math.round(parseFloat(isQ ? convert(text, flow, 'l/s') : convert(text, level, 'cm')) * 1e6) / 1e6;
+      if (!(Math.abs(n) < 1e9)) { stop(row, col, name + ' "' + raw(row, col) + '" bukan angka yang benar. Contoh: 12,5'); return null; }
+      if (isQ && n < 0) stop(row, col, name + ' tidak boleh minus.');
+      return n;
+    }
+    function rising(row, col, name, now, before, beforeText) {
+      if (now === null || before === null || before === undefined || now > before) return;
+      stop(row, col, name + ' ' + raw(row, col) + (now === before ? ' tertulis dua kali.' : ' harus lebih besar dari ' + name + ' sebelumnya (' + beforeText + '). Urutkan dari kecil ke besar.'));
+    }
+    function limit(count, min, max, name) {
+      if (count < min) stop(null, 0, 'Tabel minimal ' + min + ' ' + name + ', baru ada ' + count + '.');
+      if (count > max) stop(null, 0, 'Tabel paling banyak ' + max + ' ' + name + ', di sini ' + count + '.');
+    }
+    var table = { h: [], q: [] }, body = rows, head = null, last = [];
+    if (two) {
+      head = rows[0] || { n: 1, cells: [] };
+      body = rows.slice(1);
+      table = { h: [], h2: [], q: [] };
+      var width = Math.max.apply(null, [1].concat(rows.map(function (r) { return r.cells.length; })));
+      while (width > 1 && rows.every(function (r) { return raw(r, width - 1) === ''; })) width--; // kolom kosong di kanan
+      limit(width - 1, 2, MAX_COLS, 'kolom h hilir');
+      if (problem) return problem;
+      for (var c = 1; c < width; c++) {
+        table.h2.push(read(head, c, 'h hilir di kolom ' + (c + 1), false));
+        rising(head, c, 'h hilir', table.h2[c - 1], table.h2[c - 2], raw(head, c - 1));
+      }
+    }
+    limit(body.length, MIN_ROWS, MAX_ROWS, two ? 'baris h hulu' : 'titik');
+    if (problem && !body.length) return problem;
+    var few = problem;
+    problem = null; // salah ketik lebih berguna dilaporkan daripada jumlah titik
+    body.forEach(function (row, i) {
+      var name = two ? 'h hulu' : 'h', h = read(row, 0, name, false);
+      rising(row, 0, name, h, table.h[i - 1], i ? raw(body[i - 1], 0) : '');
+      table.h.push(h);
+      var line = (two ? table.h2 : [0]).map(function (h2, k) {
+        var col = k + 1, label = two ? 'Q di kolom ' + (col + 1) : 'Q', q = read(row, col, label, true, two);
+        if (q === null) return q;
+        if (last[k] && q < last[k].q) stop(row, col, label + ' (' + raw(row, col) + ') lebih kecil dari di atasnya (' + last[k].text + '). Q tidak boleh turun saat ' + name + ' naik.');
+        last[k] = { q: q, text: raw(row, col) };
+        return q;
+      });
+      if (two) line.reduce(function (left, q, k) {
+        if (q !== null && left !== null && q > left) stop(row, k + 1, 'Q di kolom ' + (k + 2) + ' (' + raw(row, k + 1) + ') lebih besar dari di kirinya. Q tidak boleh naik saat h hilir naik.');
+        return q === null ? left : q;
+      }, null);
+      table.q.push(two ? line : line[0]);
+    });
+    return problem || few || { table: table };
+  }
+  // kebalikan readTable: baris sel berisi angka cm dan l/s, sel kosong = ''
+  function tableRows(table) {
+    var body = table.h.map(function (h, i) { return [h].concat(table.q[i]).map(function (v) { return v === null ? '' : v; }); });
+    return table.h2 ? [[''].concat(table.h2)].concat(body) : body;
+  }
+  function sameTable(a, b) { return JSON.stringify([a.h, a.h2, a.q]) === JSON.stringify([b.h, b.h2, b.q]); }
   // "Setelah koreksi peilschaal: hulu 40 cm, hilir 12 cm"; '' bila tidak ada koreksi
   function gaugeText(values, units) {
     var unit = units && units.level || 'cm';
@@ -119,7 +234,7 @@
   // teks peringatan bila bacaan h1 di luar batas lokasi; '' bila wajar
   function rangeWarning(method, locValues, values, units) {
     var h1 = method.variables.dynamic.filter(function (v) { return v.id === 'h1'; })[0], limits = withDefaults(locValues);
-    if (!h1) return '';
+    if (!h1 || method.table) return ''; // metode tabel sudah menolak bacaan di luar tabelnya
     var n = parseFloat(values.h1);
     if (n >= parseFloat(limits.h1_min) && n <= parseFloat(limits.h1_max)) return '';
     var unit = units && units.level || 'cm';
@@ -302,7 +417,7 @@
   }
 
   // ----- cadangan lengkap: data.json (untuk dipulihkan) + CSV (untuk dibaca)
-  // data.own: metode sendiri, semua versi [{ id, ver, text, hidden? }]
+  // data.own: metode sendiri, semua versi [{ id, ver, text, hidden? }]; data.tables: tabel h–Q menurut id
   // options: { from, to: "2026-12-22" atau '' (termasuk hari itu), noPhotos }
   function backup(data, methods, options) {
     var rows = data.measurements.filter(function (r) {
@@ -313,16 +428,21 @@
     rows.forEach(function (r) { if (r.photo) used[r.photo] = true; });
     var photos = options.noPhotos ? [] : data.photos.filter(function (p) { return used[p.id]; });
     return Promise.all(photos.map(function (p) { return new Response(p.blob).arrayBuffer(); })).then(function (blobs) {
-      var own = data.own || [];
+      var own = data.own || [], tables = Object.create(null); // hanya tabel yang dipakai isi cadangan ini
+      Object.keys(data.locations).map(function (name) { return data.locations[name]; }).concat(rows).forEach(function (r) {
+        if (r.table && data.tables && data.tables[r.table]) tables[r.table] = data.tables[r.table];
+      });
+      tables = Object.keys(tables).map(function (id) { return tables[id]; });
       var json = {
-        // 2 = berisi metode sendiri; aplikasi sebelum v3.40 menolaknya dan meminta pembaruan
-        format: 'kalkulator-debit', version: own.length ? 2 : 1, created: new Date().toISOString(),
+        // 2 = berisi metode sendiri, 3 = berisi tabel h–Q; aplikasi yang lebih lama menolaknya dan meminta pembaruan
+        format: 'kalkulator-debit', version: tables.length ? 3 : own.length ? 2 : 1, created: new Date().toISOString(),
         from: options.from || '', to: options.to || '',
         locations: Object.keys(data.locations).map(function (name) {
-          return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub, units: data.locations[name].units, sharedH1: data.locations[name].sharedH1 };
+          return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub, units: data.locations[name].units, sharedH1: data.locations[name].sharedH1, table: data.locations[name].table };
         }),
         measurements: rows,
         methods: own.length ? own.map(function (r) { return { id: r.id, ver: r.ver, text: r.text, hidden: r.hidden }; }) : undefined,
+        tables: tables.length ? tables : undefined,
         photos: photos.map(function (p) { return { id: p.id, type: p.type, file: photoFile(p.id) }; })
       };
       return zip([
@@ -411,11 +531,11 @@
 
   // Hitung ulang Q dengan versi metode yang sama. Hasil: 'cocok', 'beda' (r.recalc diisi),
   // atau 'lewat' (versi metode itu tidak ada di aplikasi)
-  function recalculate(r, methods) {
+  function recalculate(r, methods, tables) {
     var m = methods[r.m + '@' + r.ver] || methods[r.m];
     delete r.recalc;
-    if (!m || m.version !== r.ver) return 'lewat';
-    var res = run(m, r.in);
+    if (!m || m.version !== r.ver || (m.table && !tableFits(m, tables[r.table]))) return 'lewat';
+    var res = run(m, r.in, tables[r.table]);
     var ls = res.ok ? numberOrNull(res.litersPerSecond) : null;
     if (ls === r.ls || (ls !== null && r.ls !== null && Math.abs(ls - r.ls) <= 1e-6 * Math.max(1, Math.abs(ls)))) return 'cocok';
     r.recalc = ls;
@@ -424,15 +544,16 @@
 
   function isTime(t) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(t) && !isNaN(new Date(t)); }
 
-  // cadangan .zip -> { from, to, locations, measurements, photos, own, methods, skipped: [teks], different, unchecked }
-  // own: metode sendiri yang lolos pemeriksaan; methods: metode di ponsel ditambah yang dari cadangan
-  function readBackup(bytes, methods) {
+  // cadangan .zip -> { from, to, locations, measurements, photos, own, tables, methods, skipped: [teks], different, unchecked }
+  // own dan tables: metode sendiri dan tabel yang lolos pemeriksaan; methods: metode di ponsel ditambah yang dari cadangan
+  // mine: tabel h–Q di ponsel, menurut id
+  function readBackup(bytes, methods, mine) {
     return unzip(bytes).then(function (files) {
       var json;
       try { json = JSON.parse(new TextDecoder().decode(files['data.json'])); } catch (e) { json = null; }
       if (!isObject(json) || json.format !== 'kalkulator-debit') throw new Error('Ini bukan cadangan Kalkulator Debit.');
-      if (json.version !== 1 && json.version !== 2) throw new Error('Cadangan dibuat oleh aplikasi yang lebih baru. Perbarui aplikasi dulu.');
-      var out = { from: String(json.from || ''), to: String(json.to || ''), locations: [], measurements: [], photos: [], own: [], methods: Object.create(null), skipped: [], different: 0, unchecked: 0 };
+      if ([1, 2, 3].indexOf(json.version) < 0) throw new Error('Cadangan dibuat oleh aplikasi yang lebih baru. Perbarui aplikasi dulu.');
+      var out = { from: String(json.from || ''), to: String(json.to || ''), locations: [], measurements: [], photos: [], own: [], tables: [], methods: Object.create(null), skipped: [], different: 0, unchecked: 0 };
 
       // metode sendiri diperiksa seperti saat diimpor satu per satu
       var known = out.methods;
@@ -447,6 +568,20 @@
         if (!known[m.id] || root.KDMethod.compareVersion(m.version, known[m.id].version) >= 0) known[m.id] = m;
       });
 
+      // tabel diperiksa seperti saat diketik
+      var tables = Object.create(null); // id di cadangan -> tabel
+      (Array.isArray(json.tables) ? json.tables : []).forEach(function (t, i) {
+        var ok = isObject(t) && typeof t.id === 'string' && t.id && Array.isArray(t.h) && Array.isArray(t.q) && t.q.length === t.h.length &&
+          (t.h2 === undefined || (Array.isArray(t.h2) && t.q.every(function (r) { return Array.isArray(r) && r.length === t.h2.length; })));
+        var read = ok ? readTable(tableRows(t).map(function (cells, k) { return { n: k + 1, cells: cells }; }), !!t.h2) : { problem: 'isi tidak benar' };
+        if (read.problem) return out.skipped.push('Tabel ke-' + (i + 1) + ': ' + read.problem);
+        // id sama tetapi isinya lain (berkas pernah diubah): dijadikan tabel tersendiri
+        var clash = mine && mine[t.id] && !sameTable(mine[t.id], read.table);
+        read.table.id = clash ? root.KDStore.newId() : t.id;
+        tables[t.id] = read.table;
+        out.tables.push(read.table);
+      });
+
       (Array.isArray(json.locations) ? json.locations : []).forEach(function (l, i) {
         var values = isObject(l) ? readValues(l.values) : null;
         if (!values || typeof l.name !== 'string' || !l.name || typeof l.method !== 'string') {
@@ -454,6 +589,10 @@
         }
         if (!known[l.method]) return out.skipped.push('Lokasi ' + l.name + ': metode "' + l.method + '" tidak ada di aplikasi');
         var loc = { name: l.name, method: l.method, values: values };
+        if (known[l.method].table) {
+          if (!tableFits(known[l.method], tables[l.table])) return out.skipped.push('Lokasi ' + l.name + ': tabel debitnya tidak ada atau salah');
+          loc.table = tables[l.table].id;
+        }
         if (typeof l.sub === 'string' && l.sub && l.name.length > l.sub.length + 1 && l.name.slice(-l.sub.length - 1) === ' ' + l.sub) loc.sub = l.sub;
         if (readUnits(l.units)) loc.units = readUnits(l.units);
         if (l.sharedH1 === true) loc.sharedH1 = true;
@@ -474,7 +613,8 @@
         };
         if (isTime(r.edited)) row.edited = r.edited;
         if (typeof r.by === 'string' && r.by) row.by = r.by;
-        var check = recalculate(row, known);
+        var check = recalculate(Object.assign(row, { table: r.table }), known, tables);
+        if (tables[r.table]) row.table = tables[r.table].id; else delete row.table;
         if (check === 'beda') out.different++;
         if (check === 'lewat') out.unchecked++;
         out.measurements.push(row);
@@ -556,20 +696,24 @@
       if (sub) loc.sub = sub;
       if (locs && locs[name] && locs[name].units) loc.units = locs[name].units; // satuan tampilan dan hulu bersama tidak ada di CSV
       if (locs && locs[name] && locs[name].sharedH1) loc.sharedH1 = true;
+      if (m.table) { // tabelnya juga tidak ada di CSV ini: yang sudah di ponsel dipertahankan
+        if (!locs || !locs[name] || locs[name].method !== m.id) return { name: name, error: 'tabel debit tidak ada di CSV lokasi. Tambah lokasinya di aplikasi, atau pulihkan dari cadangan .zip' };
+        loc.table = locs[name].table;
+      }
       return loc;
     });
   }
 
   function sameLocation(a, b) {
     var va = withDefaults(a.values), vb = withDefaults(b.values), ka = Object.keys(va);
-    return a.method === b.method && (a.sub || '') === (b.sub || '') && unitsText(a.units) === unitsText(b.units) && !a.sharedH1 === !b.sharedH1 && ka.length === Object.keys(vb).length && ka.every(function (k) {
+    return a.method === b.method && (a.sub || '') === (b.sub || '') && unitsText(a.units) === unitsText(b.units) && !a.sharedH1 === !b.sharedH1 && a.table === b.table && ka.length === Object.keys(vb).length && ka.every(function (k) {
       return readNum(va[k]) === readNum(vb[k]) || parseFloat(va[k]) === parseFloat(vb[k]);
     });
   }
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, tableRows: tableRows, sameTable: sameTable, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
     units: UNITS, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };

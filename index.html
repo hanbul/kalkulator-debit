@@ -1306,8 +1306,8 @@
 
       // ----- cadangan, CSV lokasi, impor
       function showData(index) {
-        return Promise.all([loadMethods(index), KDStore.locations(), KDStore.measurements(), KDStore.photos()]).then(function (d) {
-          renderData(d[0], { locations: d[1], measurements: d[2], photos: d[3], own: index.own });
+        return Promise.all([loadMethods(index), KDStore.locations(), KDStore.measurements(), KDStore.photos(), KDStore.tables()]).then(function (d) {
+          renderData(d[0], { locations: d[1], measurements: d[2], photos: d[3], tables: d[4], own: index.own });
         });
       }
       function renderData(methods, data) {
@@ -1384,7 +1384,7 @@
           new Response(file).arrayBuffer().then(function (buffer) {
             var bytes = new Uint8Array(buffer);
             if (bytes[0] === 0x50 && bytes[1] === 0x4b) { // "PK" = zip
-              return KDFiles.readBackup(bytes, methods).then(function (b) { previewBackup(methods, data, b); });
+              return KDFiles.readBackup(bytes, methods, data.tables).then(function (b) { previewBackup(methods, data, b); });
             }
             previewLocations(methods, data, KDFiles.readLocations(bytes, methods, data.locations));
           }).catch(function (e) { problem.textContent = 'Tidak bisa dibaca: ' + e.message; }).then(function () { picker.value = ''; });
@@ -2078,8 +2078,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.40',
+        version: 'v3.41',
         notes: [
+          'Persiapan metode Tabel h–Q: debit dibaca dari tabel milik lokasi. Belum bisa dipakai di versi ini',
           'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama, dan metode sendiri ikut di cadangan',
           'Layar ukur menampilkan pengukuran terakhir, dengan tombol Pakai angka terakhir (dalam jeda waktu ukur) dan Koreksi catatan terakhir',
           'Pembaruan aplikasi selalu mengambil berkas terbaru',
