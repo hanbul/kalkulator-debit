@@ -636,6 +636,11 @@
       warn('kurang dari 40 detik di lintasan pendek', { ...box, len: '10', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }, '3 × lebar aliran = 12 m');
       eq('kurang dari 40 detik, lintasan 3 × lebar', go({ ...box, len: '12', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }).warnings, []);
       warn('k', { ...box, k: '1' }, 'di luar rentang');
+      warn('ulangan jauh berbeda', { ...box, tracks: [tr(1, 40, 40), tr(2, 45, 450), tr(3, 40, 40)] }, 'lebih dari 20% dari rata-ratanya: lintasan 2.');
+      // USBR Tabel 13-1: 1 kaki 0,66; 3 kaki 0,70; 6 kaki 0,76; 9 kaki 0,77
+      eq('petunjuk k', [0.2, 0.3048, 0.9144, 2.286, 7].map(d => +F.floatGuide([sec([0, d], [4, d])]).k.toFixed(6)), [0.66, 0.66, 0.7, 0.765, 0.8]);
+      eq('petunjuk k: kedalaman rata-rata dua penampang', F.floatGuide([sec([0, 0], [2, 1], [4, 0]), sec([0, 1], [4, 1])]).depth, 0.75);
+      eq('petunjuk k: penampang belum lengkap', [F.floatGuide([sec([0, 1], ['', ''])]), F.floatGuide([sec([0, 0], [4, 0])])], [null, null]);
       const no = (name, s, part) => { const r = go(s); log(!r.ok && r.message.includes(part), 'pelampung ditolak: ' + name + ' — ' + r.message); };
       no('kosong', null, 'Isi penampang');
       no('satu titik', { ...box, secs: [sec([0, 1])] }, 'minimal dua titik');

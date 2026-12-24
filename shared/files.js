@@ -474,7 +474,7 @@
     if (!(k > 0)) return refuse('Isi koefisien k, lebih dari 0.', 'k');
     if (!(len > 0)) return refuse('Isi panjang lintasan, lebih dari 0.', 'len');
     if (!s.tracks || !s.tracks.length) return refuse('Isi minimal satu lintasan: jarak dari tepi dan waktu tempuh.');
-    var tracks = [], single = [], quick = [];
+    var tracks = [], single = [], quick = [], uneven = [];
     for (i = 0; i < s.tracks.length; i++) {
       var x = num(s.tracks[i].x), times = s.tracks[i].t.map(num), name = 'Lintasan ' + (i + 1);
       if (isNaN(x)) return refuse(name + ': isi jarak dari tepi.', 'track' + i);
@@ -485,6 +485,7 @@
       tracks.push({ x: x, time: mean, surface: len / mean, v: k * len / mean });
       if (times.length < 2) single.push(i + 1);
       if (mean < 40) quick.push(i + 1);
+      if (times.some(function (t) { return Math.abs(t - mean) > 0.2 * mean; })) uneven.push(i + 1); // batas 20% pilihan kami, bukan dari standar
     }
     // setiap penampang: titik lintasan disisipkan di antara titik dasar, lalu mean-section (Tabel B.3)
     var parts = null;
@@ -504,11 +505,28 @@
     });
     var warnings = [];
     // SNI 8066:2015 pasal 8.3.2
-    if (tracks.length < 3) warnings.push('SNI 8066 meminta paling sedikit 3 lintasan, baru ada ' + tracks.length + '.');
+    if (tracks.length < 3) warnings.push('SNI 8066 meminta paling sedikit 3 lintasan, baru ada ' + tracks.length + '. Debit cenderung terlalu kecil karena kecepatan di tepi dianggap 0.');
     if (single.length) warnings.push('Ukur paling sedikit dua kali: lintasan ' + single.join(', ') + '.');
+    if (uneven.length) warnings.push('Waktu ulangan berbeda lebih dari 20% dari rata-ratanya: lintasan ' + uneven.join(', ') + '. Periksa angkanya.');
     if (quick.length && len < 3 * width) warnings.push('Waktu tempuh kurang dari 40 detik (lintasan ' + quick.join(', ') + '). Boleh hanya bila ruas lurusnya paling sedikit 3 × lebar aliran = ' + short(3 * width, 1) + ' m.');
     if (k < 0.5 || k > 0.98) warnings.push('Koefisien k di luar rentang SNI 8066 (0,50 sampai 0,98).');
     return surveyResult(total(parts, 'q'), total(parts, 'area'), 'Pelampung, ' + tracks.length + ' lintasan, ' + secs.length + ' penampang, k = ' + short(k), warnings, parts, tracks);
+  }
+  // k menurut kedalaman rata-rata: USBR, Water Measurement Manual, Tabel 13-1 (kaki); di antaranya ditarik garis lurus. Hanya petunjuk, tidak mengubah hitungan
+  var FLOAT_K = [[1, 0.66], [2, 0.68], [3, 0.7], [4, 0.72], [5, 0.74], [6, 0.76], [9, 0.77], [12, 0.78], [15, 0.79], [20, 0.8]];
+  // secs: seperti di runFloat -> { depth, k }, null bila penampangnya belum lengkap
+  function floatGuide(secs) {
+    var depths = [];
+    for (var i = 0; i < secs.length; i++) {
+      var list = readSection(secs[i], String);
+      if (list.problem || list.length < 2) return null;
+      depths.push(total(meanSection(list.map(function (p, n) { return { x: p.x, d: p.d, v: n && n < list.length - 1 ? undefined : 0 }; })), 'area') / (list[list.length - 1].x - list[0].x));
+    }
+    var depth = depths.reduce(function (a, b) { return a + b; }, 0) / depths.length, feet = Math.min(20, Math.max(1, depth / 0.3048));
+    if (!(depth > 0)) return null;
+    for (var n = 1; FLOAT_K[n][0] < feet; n++);
+    var a = FLOAT_K[n - 1], b = FLOAT_K[n];
+    return { depth: depth, k: a[1] + (b[1] - a[1]) * (feet - a[0]) / (b[0] - a[0]) };
   }
   function readFloatSurvey(s) {
     return {
@@ -1214,7 +1232,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
-    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
+    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, floatGuide: floatGuide, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

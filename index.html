@@ -2245,7 +2245,8 @@
 
       // ----- isian pelampung: tabel penampang dan tabel lintasan, satu titik atau satu lintasan per layar; antarmukanya sama dengan meterEditor
       // state: secs = [[titik]], titik = [jarak, dalam, dalam dulu]; baris pertama dan terakhir = kedua tepi. tracks = [[jarak, t1, t2, …]]
-      function floatEditor(change) {
+      // last: catatan terakhir di lokasi ini, k-nya dipakai lagi
+      function floatEditor(change, keep, tools, toolId, last) {
         var ed = { state: null }, MAX_TIMES = KDFiles.maxTimes;
         function clean(v) { var n = readNum(v); return n === null ? v : n; }
         function filled(p) { return p.some(function (c, i) { return c && !(i === 2 && isPoint(p)); }); }
@@ -2267,11 +2268,14 @@
         }
         function speedOf(p) { return parseFloat(clean(ed.state.k)) * parseFloat(clean(ed.state.len)) / meanTime(p); }
 
-        ed.blank = function () { return { k: ed.state ? ed.state.k : '0,85', len: '', secs: [[['', ''], ['', '']]], tracks: [] }; };
-        ed.isBlank = function () { return !ed.state.len && ed.canCopy() && !ed.state.tracks.some(filled); };
-        ed.canCopy = function () { return !ed.state.secs.some(function (rows) { return rows.some(filled); }); };
-        // hanya jarak titik penampang yang disalin
+        ed.blank = function () { return { k: ed.state ? ed.state.k : last ? showNum(last.survey.k) : '0,85', len: '', secs: [[['', ''], ['', '']]], tracks: [] }; };
+        ed.isBlank = function () { return !ed.state.len && ed.canCopy(); };
+        ed.canCopy = function () { return !ed.state.secs.concat([ed.state.tracks]).some(function (rows) { return rows.some(filled); }); };
+        // yang disalin: L, k, serta jarak titik penampang dan lintasan
         ed.copy = function (s) {
+          ed.state.len = showNum(s.len);
+          ed.state.k = showNum(s.k);
+          ed.state.tracks = s.tracks.map(function (t) { return [showNum(t.x)]; });
           ed.state.secs = s.secs.map(function (pts) { return pts.map(function (p) { return [showNum(p.x), '', showNum(p.d)]; }); });
         };
         ed.load = function (s) {
@@ -2351,7 +2355,8 @@
             });
           }
           field('len', 'float-len', 'Panjang lintasan (L)', '', 'm');
-          field('k', 'float-k', 'Koefisien k', '0,50 sampai 0,98', '');
+          var guide = KDFiles.floatGuide(ed.survey().secs);
+          field('k', 'float-k', 'Koefisien k', '0,50 sampai 0,98' + (guide ? '. USBR: ' + showNum(round(guide.k, 2)) + ' untuk dalam rata-rata ' + showNum(round(guide.depth, 2)) + ' m' : ''), '');
           s.secs.forEach(function (rows, n) {
             var list = points(rows);
             box.appendChild(el('div', 'section-label', s.secs.length > 1 ? 'Penampang ' + (n + 1) : 'Penampang'));
@@ -2442,7 +2447,7 @@
       // o: { locName, loc, locs, previous } untuk mengukur; { record, back } untuk mengoreksi satu catatan
       function renderSurvey(method, o) {
         var r = o.record, locName = r ? r.loc : o.locName, units = !r && o.loc && o.loc.units || {};
-        var ed = (method.survey === 'float' ? floatEditor : meterEditor)(changed, !r, o.tools, r ? '' : locName ? o.loc.tool : (storageGet('kd-survey-set') || {}).tool), view = null; // view: titik yang sedang diisi, null = daftar
+        var ed = (method.survey === 'float' ? floatEditor : meterEditor)(changed, !r, o.tools, r ? '' : locName ? o.loc.tool : (storageGet('kd-survey-set') || {}).tool, o.previous), view = null; // view: titik yang sedang diisi, null = daftar
         function showQ(ls) { return units.q ? showNum(round(ls / 1000, 4)) + ' ' + units.q : showNum(round(ls, 2)) + ' l/s'; }
 
         setTitle(r ? 'Ubah catatan' : locName || method.name, r ? (locName || 'Tanpa lokasi') + ' · ' + method.name : locName ? method.name : 'Hitung cepat');
@@ -2620,7 +2625,7 @@
         function copyFrom(m) {
           if (!ed.canCopy() && !confirm('Ganti titik yang sudah diisi?')) return;
           ed.copy(m.survey);
-          ed.state.copied = 'Jarak disalin dari pengukuran ' + dayText(m.t) + (levelOf(m) ? ', muka air acuan saat itu ' + levelOf(m) : '') + '. Ukur lagi kedalamannya; angka sebelumnya terlihat di isian kedalaman.';
+          ed.state.copied = 'Jarak disalin dari pengukuran ' + dayText(m.t) + (levelOf(m) ? ', muka air acuan saat itu ' + levelOf(m) : '') + '. Ukur lagi ' + (method.survey === 'float' ? 'kedalaman dan waktu tempuhnya' : 'kedalamannya') + '; angka sebelumnya terlihat di isian kedalaman.';
           changed(true);
           $('form').scrollTop = 0;
         }
@@ -3485,8 +3490,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.56',
+        version: 'v3.57',
         notes: [
+          'Pelampung: koefisien k terakhir di lokasi itu dipakai lagi, dan nilai k dari USBR menurut kedalaman terlihat sebagai petunjuk. Salin titik ukur sekarang juga membawa L, k, dan jarak lintasan. Ada peringatan bila waktu ulangan jauh berbeda',
           'Pelampung: penampang dan lintasan masing-masing jadi tabel. Ketuk satu baris untuk mengisinya, lalu lanjut dengan tombol Berikutnya. Waktu tempuh bisa sampai 10 ulangan per lintasan, titik yang terlewat boleh ditambah belakangan karena diurutkan menurut jarak, dan isian yang salah ditandai merah',
           'Current meter: satu titik bisa memakai alat lain. Pilihannya, Alat di titik ini, muncul di layar titik bila daftar alat berisi dua atau lebih. Titiknya bertanda * di tabel, dan nama alat ikut di lembar Titik ukur',
           'Pintu sorong: pesan lebih jelas bila muka air hulu dan hilir sama',
