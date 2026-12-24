@@ -205,6 +205,16 @@
     var body = table.h.map(function (h, i) { return [h].concat(table.q[i]).map(function (v) { return v === null ? '' : v; }); });
     return table.h2 ? [[''].concat(table.h2)].concat(body) : body;
   }
+  // "3 titik, h 10 s.d. 20 cm, Q 31,6 s.d. 89,4 l/s"
+  function tableText(table, units) {
+    var level = units && units.level || 'cm', flow = units && units.q || 'l/s';
+    function span(list, from, to) {
+      return comma(convert(Math.min.apply(null, list), from, to)) + ' s.d. ' + comma(convert(Math.max.apply(null, list), from, to)) + ' ' + to;
+    }
+    var q = [].concat.apply([], table.q).filter(function (v) { return v !== null; });
+    return (table.h2 ? table.h.length + ' × ' + table.h2.length + ' titik, h hulu ' : table.h.length + ' titik, h ') + span(table.h, 'cm', level) +
+      (table.h2 ? ', h hilir ' + span(table.h2, 'cm', level) : '') + ', Q ' + span(q, 'l/s', flow);
+  }
   function sameTable(a, b) { return JSON.stringify([a.h, a.h2, a.q]) === JSON.stringify([b.h, b.h2, b.q]); }
   // "Setelah koreksi peilschaal: hulu 40 cm, hilir 12 cm"; '' bila tidak ada koreksi
   function gaugeText(values, units) {
@@ -713,7 +723,7 @@
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, tableRows: tableRows, sameTable: sameTable, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
     units: UNITS, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };

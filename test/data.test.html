@@ -381,6 +381,7 @@
       const table = read(good).table;
       eq('tabel: koma dan titik', table, { h: [10, 15, 20], q: [31.6, 58.1, 89.4] });
       eq('tabel: satuan m dan m³/s', read('0,1;0,0316\n0,15;0,0581\n0,2;0,0894', false, { level: 'm', q: 'm³/s' }).table, table);
+      eq('tabel: ringkasan', [F.tableText(table), F.tableText(table, { level: 'm', q: 'm³/s' })], ['3 titik, h 10 s.d. 20 cm, Q 31,6 s.d. 89,4 l/s', '3 titik, h 0,1 s.d. 0,2 m, Q 0,0316 s.d. 0,0894 m³/s']);
       eq('tabel: Q sama dan h minus boleh', read('-5;0\n0;0\n5;2').table, { h: [-5, 0, 5], q: [0, 0, 2] });
       const no = (name, text, part, dua) => { const r = read(text, dua); log(!!r.problem && r.problem.includes(part), 'tabel ditolak: ' + name + (r.problem && r.problem.includes(part) ? '' : ' — ' + JSON.stringify(r))); };
       no('dua titik', '10;1\n20;2', 'minimal 3 titik, baru ada 2');

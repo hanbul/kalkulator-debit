@@ -69,6 +69,9 @@
     .unit-row { display: grid; grid-template-columns: minmax(0, 1fr) 116px; gap: 10px; align-items: center; }
     .static-row { display: flex; justify-content: space-between; gap: 16px; font-size: 16px; line-height: 1.3; }
     .static-row b { white-space: nowrap; }
+    /* isian tabel h–Q */
+    .table-row { display: grid; grid-template-columns: 24px 1fr 1fr; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 15px; color: var(--muted); }
+    .table-row span { overflow-wrap: anywhere; }
     .notes { border-top: 1px solid var(--line); padding: 12px 0 4px; font-size: 14px; line-height: 1.4; color: #222; }
     .notes strong { display: block; margin-bottom: 4px; }
     .status { margin-top: 6px; color: var(--muted); }
@@ -484,7 +487,8 @@
         cabang: 'M12 21v-9M12 12V4M9 7l3-3 3 3M12 14L5 8M5 12V8h4M12 14l7-6M15 8h4v4',
         'pintu-sorong': 'M5 3v18M19 3v18M5 5h14M8 5v8h8V5M7 18c1.5-1.3 3-1.3 5 0s3.5 1.3 5 0',
         'ambang-lebar': 'M3 20h18M7 20v-7h10v7M3 8c3 0 4 .5 6 .5s5 .5 7 2 3 4.5 5 4.5',
-        'debit-umum': 'M4 4v16h16M6 18c5-1 9-5 12-12'
+        'debit-umum': 'M4 4v16h16M6 18c5-1 9-5 12-12',
+        'tabel-hq': 'M4 5h16v14H4zM4 10h16M4 14.5h16M12 5v14'
       };
       function icon(name) {
         var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
@@ -531,7 +535,7 @@
       function showQuick(index) {
         setTitle('Hitung cepat', 'Tanpa lokasi');
         useTabs('hitung');
-        var cards = index.methods.map(function (m) {
+        var cards = index.methods.filter(function (m) { return !m.table; }).map(function (m) {
           var a = iconCard(m.id, '?m=' + encodeURIComponent(m.id));
           a.appendChild(el('span', '', m.name));
           if (m.method) a.appendChild(el('small', '', 'Metode sendiri · versi ' + m.method.version));
@@ -970,8 +974,8 @@
         }).join(', ');
       }
       function showLog(index) {
-        return Promise.all([loadMethods(index), KDStore.measurements(), KDStore.locations()]).then(function (d) {
-          var methods = d[0], rows = d[1].reverse(), locs = d[2], PAGE = 50;
+        return Promise.all([loadMethods(index), KDStore.measurements(), KDStore.locations(), KDStore.tables()]).then(function (d) {
+          var methods = d[0], rows = d[1].reverse(), locs = d[2], tables = d[3], PAGE = 50;
           function buildingOf(r) { return KDStore.building(r.loc, locs[r.loc] && locs[r.loc].sub); }
           setTitle('Catatan pengukuran', rows.length + ' catatan');
           // dibuka dari layar bangunan: kembali ke sana
@@ -1106,10 +1110,13 @@
               var v = vars[id] || {};
               line(v.label || id, (r.in[id] === '' ? '–' : showNum(r.in[id])) + (v.unit ? '\u00a0' + v.unit : ''));
             });
+            var noTable = method && method.table && !KDFiles.tableFits(method, tables[r.table]);
+            if (method && method.table && !noTable) line('Tabel yang dipakai', KDFiles.tableText(tables[r.table]));
             if (r.note) box.appendChild(el('div', '', r.note));
             r.warn.concat(r.recalc !== undefined ? [KDFiles.recalcText(r)] : []).forEach(function (w) { box.appendChild(el('div', 'warn-text', w)); });
 
-            if (method && method.version === r.ver) {
+            if (noTable) box.appendChild(el('div', 'empty', 'Tidak bisa diubah: tabel debitnya tidak ada di aplikasi.'));
+            else if (method && method.version === r.ver) {
               var edit = box.appendChild(el('a', 'action secondary', 'Ubah'));
               edit.href = '?record=' + encodeURIComponent(r.id) + '&from=' + encodeURIComponent(location.search);
             } else box.appendChild(el('div', 'empty', 'Tidak bisa diubah: versi metode ini tidak ada di aplikasi.'));
@@ -1216,11 +1223,12 @@
 
       // ----- ubah satu catatan: waktu, bacaan, dimensi; Q dihitung ulang
       function showRecordForm(index, params) {
-        return Promise.all([loadMethods(index), KDStore.measurements(), KDStore.locations()]).then(function (d) {
+        return Promise.all([loadMethods(index), KDStore.measurements(), KDStore.locations(), KDStore.tables()]).then(function (d) {
           var r = d[1].filter(function (x) { return x.id === params.get('record'); })[0];
           var loc = r && d[2][r.loc]; // kosong untuk hitung cepat atau lokasi yang sudah dihapus
           var method = r && d[0][r.m + '@' + r.ver];
-          if (!method) throw new Error('Catatan tidak ditemukan atau tidak bisa diubah.');
+          var table = method && method.table && d[3][r.table]; // tabel saat mencatat, bukan tabel lokasi yang sekarang
+          if (!method || (method.table && !KDFiles.tableFits(method, table))) throw new Error('Catatan tidak ditemukan atau tidak bisa diubah.');
           var from = params.get('from') || '';
           var back = './index.html' + (/^\?(log=1|m=)/.test(from) ? from : '?log=1'); // riwayat atau layar ukur
 
@@ -1249,6 +1257,10 @@
             form.appendChild(row(v, inputs[v.id]));
           });
           chainEnter(vars.map(function (v) { return inputs[v.id]; }));
+          if (table) {
+            form.appendChild(el('div', 'section-label', 'Tabel yang dipakai catatan ini'));
+            form.appendChild(el('div', 'empty', KDFiles.tableText(table) + '.' + (loc && loc.table !== r.table ? ' Tabel lokasinya sudah diganti; catatan ini tetap memakai tabel lama.' : '')));
+          }
 
           var start = {};
           vars.forEach(function (v) { start[v.id] = readNum(inputs[v.id].value); });
@@ -1264,7 +1276,7 @@
             time.classList.toggle('invalid', isNaN(date));
             changed = null;
             KDFiles.addGauge(method, values, values);
-            var res = wrong.length ? null : KDFiles.run(method, values);
+            var res = wrong.length ? null : KDFiles.run(method, values, table);
             var gaugeText = wrong.length ? '' : KDFiles.gaugeText(values);
             if (isNaN(date)) message = { text: 'Isi tanggal dan waktu.', kind: 'error' };
             else if (wrong.length) message = { text: 'Isi dengan angka: ' + labels(wrong), kind: 'error' };
@@ -1281,6 +1293,7 @@
                 edited: new Date().toISOString()
               };
               if (r.by) changed.by = r.by;
+              if (table) changed.table = r.table;
               message = { text: ['Sebelumnya ' + showNum(round(r.ls, 2)) + ' l/s'].concat(gaugeText || [], res.warnings).join('\n'), kind: res.warnings.length ? 'warn' : '' };
             }
             $('resultValue').textContent = changed ? showNum(round(changed.ls, 2)) : '----';
@@ -1416,10 +1429,11 @@
         return card;
       }
       // "b = 150 cm, cc = 0,61"; yang berubah: "b = 150 cm → 160 cm"
-      function changeText(methods, from, to) {
+      function changeText(methods, from, to, tables) {
         if (from.method !== to.method) return valuesText(methods[from.method], from.values) + ' → ' + valuesText(methods[to.method], to.values);
         var old = KDFiles.withDefaults(from.values), now = KDFiles.withDefaults(to.values);
         return Object.keys(now).filter(function (id) { // koreksi 0 di keduanya tidak perlu disebut
+          if (methods[to.method].table && /_(min|max)$/.test(id)) return false;
           return !/_(nol|miring)$/.test(id) || parseFloat(old[id]) || parseFloat(now[id]);
         }).map(function (id) {
           var a = {}, b = {};
@@ -1427,7 +1441,8 @@
           b[id] = now[id];
           var after = valuesText(methods[to.method], b);
           return parseFloat(a[id]) === parseFloat(b[id]) ? after : valuesText(methods[to.method], a) + ' → ' + after.slice(id.length + 3);
-        }).concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–'))
+        }).concat(from.table === to.table ? [] : 'tabel: ' + KDFiles.tableText(tables[from.table]) + ' → ' + KDFiles.tableText(tables[to.table]))
+          .concat((from.sub || '') === (to.sub || '') ? [] : 'sub-lokasi ' + (from.sub || '–') + ' → ' + (to.sub || '–'))
           .concat(KDFiles.unitsText(from.units) === KDFiles.unitsText(to.units) ? [] : 'satuan: ' + KDFiles.unitsText(to.units))
           .concat(!from.sharedH1 === !to.sharedH1 ? [] : 'bacaan hulu bersama: ' + (to.sharedH1 ? 'aktif' : 'mati')).join(', ');
       }
@@ -1463,9 +1478,11 @@
           menu.appendChild(el('div', 'empty', 'Catatan itu tetap disimpan dengan Q aslinya dan diberi tanda.'));
         }
         if (b.unchecked) menu.appendChild(noteCard('Q tidak bisa diperiksa: ' + b.unchecked + ' catatan', ['Versi metodenya tidak ada di aplikasi ini.']));
+        var tables = Object.assign({}, data.tables);
+        b.tables.forEach(function (t) { tables[t.id] = t; });
         if (changed.length) {
           menu.appendChild(noteCard('Dimensi berbeda: ' + changed.length + ' lokasi (ponsel ini → cadangan)', changed.map(function (l) {
-            return l.name + ': ' + changeText(methods, data.locations[l.name], l);
+            return l.name + ': ' + changeText(methods, data.locations[l.name], l, tables);
           })));
           menu.appendChild(el('div', 'empty', 'Saat digabung, dimensi di ponsel ini yang dipakai.'));
         }
@@ -1532,15 +1549,17 @@
       // ----- layar ukur
       function showCalculator(method) {
         var name = new URLSearchParams(location.search).get('loc');
-        return KDStore.locations().then(function (locs) {
+        return Promise.all([KDStore.locations(), KDStore.tables()]).then(function (d) {
+          var locs = d[0];
           // ?loc=: dimensi diambil dari lokasi itu dan hanya bisa diubah lewat menu
           var loc = name && locs[name] && locs[name].method === method.id ? locs[name] : null;
+          if (method.table && !loc) throw new Error('Metode ini hanya bisa dipakai lewat lokasi yang punya tabel.');
           return KDStore.last(loc ? name : '', method.id).then(function (previous) {
-            renderCalculator(method, loc ? name : null, loc, previous, locs);
+            renderCalculator(method, loc ? name : null, loc, previous, locs, loc && d[1][loc.table]);
           });
         });
       }
-      function renderCalculator(method, locName, loc, previous, locs) {
+      function renderCalculator(method, locName, loc, previous, locs, table) {
         var dynamicVars = (method.variables && method.variables.dynamic) || [];
         var staticVars = (method.variables && method.variables.static) || [];
         var staticKey = 'kd-static-' + method.id;
@@ -1658,8 +1677,9 @@
         drawLast();
         // layar dibuka lagi setelah ponsel terkunci: umur bacaan dihitung ulang
         document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
-        if (staticVars.length) {
-          form.appendChild(el('div', 'section-label', locName ? 'Dimensi lokasi (ubah lewat menu ⋮)' : 'Dimensi'));
+        if (staticVars.length || table) {
+          form.appendChild(el('div', 'section-label', table ? 'Tabel lokasi (ubah lewat menu ⋮)' : locName ? 'Dimensi lokasi (ubah lewat menu ⋮)' : 'Dimensi'));
+          if (table) form.appendChild(el('div', '', KDFiles.tableText(table, units)));
           var zeros = KDFiles.gaugeVars(method).filter(function (z) { return locName && parseFloat(savedStatic[z.id]); });
           // di lokasi: urutannya sama dengan layar Ubah lokasi
           (locName ? KDFiles.locationVars(method).filter(function (v) { return staticVars.concat(zeros).indexOf(v) >= 0; }) : staticVars).forEach(function (v) {
@@ -1728,7 +1748,7 @@
           else {
             if (locName) KDFiles.addGauge(method, savedStatic, values);
             gaugeText = KDFiles.gaugeText(values, units);
-            res = KDFiles.run(method, values);
+            res = KDFiles.run(method, values, table, units);
             if (!res.ok) {
               (res.invalid || []).forEach(function (id) { if (inputs[id]) inputs[id].classList.add('invalid'); });
               message = { text: [res.message, gaugeText].filter(Boolean).join('\n'), kind: 'error' };
@@ -1809,6 +1829,7 @@
             note: typeof res.flowType === 'string' ? res.flowType : '', warn: res.warnings, read: 'manual', photo: null
           };
           if (settings.by) entry.by = settings.by;
+          if (table) entry.table = loc.table;
           busy = true;
           KDStore.addMeasurement(entry).then(function () {
             recorded = { sig: sig, at: Date.now(), id: entry.id };
@@ -1850,14 +1871,109 @@
         recalc();
       }
 
+      // ----- isian tabel h–Q: satu baris = satu titik, baris kosong diabaikan
+      // units: { level, q }, objek yang sama dengan pilihan satuan di layar lokasi
+      function tableEditor(units) {
+        var node = el('div'), head = node.appendChild(el('div', 'table-row')), list = node.appendChild(el('div')), rows = [];
+        node.appendChild(button('action secondary', 'Urutkan menurut h', function () {
+          function number(r) { var n = readNum(r[0].value); return n ? parseFloat(n) : Infinity; }
+          var filled = texts().sort(function (a, b) { return number(a) - number(b); }).map(function (r) { return [r[0].value, r[1].value]; });
+          fill(filled);
+          changed();
+        }));
+        var status = node.appendChild(el('div', 'empty'));
+        status.style.marginTop = '8px';
+        status.setAttribute('role', 'status');
+
+        function texts() { return rows.filter(function (r) { return r[0].value.trim() || r[1].value.trim(); }); }
+        function addRow() {
+          var line = list.appendChild(el('div', 'table-row')), at = rows.length;
+          line.appendChild(el('span', '', String(at + 1)));
+          rows.push(['h', 'Q'].map(function (name, col) {
+            var input = line.appendChild(numberInput('tabel-' + name + '-' + (at + 1), ''));
+            input.setAttribute('aria-label', name + ' baris ' + (at + 1));
+            input.addEventListener('input', check);
+            input.addEventListener('paste', function (e) { paste(e, at, col); });
+            input.addEventListener('keydown', function (e) {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              if (col) { if (rows[at + 1]) rows[at + 1][0].focus(); } else rows[at][1].focus();
+            });
+            return input;
+          }));
+        }
+        // selalu ada baris kosong di bawah
+        function grow() { while (rows.length < 4 || rows[rows.length - 1].some(function (i) { return i.value.trim(); })) addRow(); }
+        function fill(cells) {
+          list.textContent = '';
+          rows = [];
+          cells.forEach(function (c) { addRow(); rows[rows.length - 1].forEach(function (input, k) { input.value = showNum(c[k]); }); });
+          grow();
+        }
+        // beberapa sel dari Excel (tab) atau CSV (;) ditempel sekaligus, mulai dari sel ini
+        function paste(e, at, col) {
+          var text = e.clipboardData ? e.clipboardData.getData('text') : '';
+          if (!/[\t;\n]/.test(text.trim())) return;
+          e.preventDefault();
+          var cells = text.trim().split(/\r?\n/).map(function (l) { return l.split(/[\t;]/); });
+          if (cells.length > 1 && cells[0].every(function (t) { return readNum(t) === null; })) cells.shift(); // judul kolom
+          cells.forEach(function (c, i) {
+            while (!rows[at + i]) addRow();
+            if (c.length > 1) rows[at + i].forEach(function (input, k) { input.value = (c[k] || '').trim(); });
+            else rows[at + i][col].value = c[0].trim();
+          });
+          changed();
+        }
+        function changed() { check(); node.dispatchEvent(new Event('input', { bubbles: true })); } // isian diubah lewat tombol
+        function setHead() {
+          head.textContent = '';
+          ['', 'h (' + units.level + ')', 'Q (' + units.q + ')'].forEach(function (t) { head.appendChild(el('span', '', t)); });
+        }
+        // hasil: { table } atau { problem, input }
+        function read() {
+          var used = texts();
+          var res = KDFiles.readTable(used.map(function (r) { return { n: rows.indexOf(r) + 1, cells: [r[0].value, r[1].value] }; }), false, units);
+          if (res.problem && res.row >= 0) res.input = used[res.row][res.col];
+          return res;
+        }
+        function check() {
+          grow();
+          var res = read();
+          rows.forEach(function (r) { r.forEach(function (i) { i.classList.toggle('invalid', i === res.input && i.value !== ''); }); });
+          status.className = res.problem && texts().length ? 'warn-text' : 'empty';
+          status.textContent = res.table ? KDFiles.tableText(res.table, units) + '. Periksa apakah satuannya benar.' : texts().length ? res.problem : 'Minimal 3 titik.';
+        }
+        function set(table) {
+          fill(table ? KDFiles.tableRows(table).map(function (r) {
+            return [KDFiles.convert(r[0], 'cm', units.level), KDFiles.convert(r[1], 'l/s', units.q)];
+          }) : []);
+          check();
+        }
+        setHead();
+        set(null);
+        return {
+          node: node, read: read, set: set,
+          // satuan diganti: angka yang sudah terisi ikut dikonversi
+          changeUnit: function (id, before, now) {
+            var col = { level: 0, q: 1 }[id];
+            if (col === undefined) return;
+            rows.forEach(function (r) { r[col].value = showNum(KDFiles.convert(r[col].value, before, now)); });
+            setHead();
+            check();
+          }
+        };
+      }
+
       // ----- tambah / ubah lokasi
       function showLocationForm(index, params) {
         var editName = params.get('edit');
-        return KDStore.locations().then(function (locs) {
-          renderLocationForm(index, params, editName, editName ? locs[editName] : null, locs);
+        return Promise.all([KDStore.locations(), KDStore.tables()]).then(function (d) {
+          var existing = editName ? d[0][editName] : null;
+          renderLocationForm(index, params, editName, existing, d[0], existing && d[1][existing.table]);
         });
       }
-      function renderLocationForm(index, params, editName, existing, locs) {
+      // oldTable: tabel h–Q lokasi ini sekarang
+      function renderLocationForm(index, params, editName, existing, locs, oldTable) {
         if (editName && !existing) throw new Error('Lokasi "' + editName + '" tidak ditemukan.');
         var from = params.get('from'); // dari hitung cepat: dimensi yang sudah diisi ikut dibawa
 
@@ -1935,9 +2051,10 @@
           line.appendChild(el('span', 'label', u.label));
           line.appendChild(pick);
           pick.addEventListener('change', function () {
-            var before = {};
+            var before = {}, old = units[u.id];
             if (method) KDFiles.locationVars(method).forEach(function (v) { before[v.id] = unitOf(v); });
             units[u.id] = pick.value;
+            if (editor) editor.changeUnit(u.id, old, pick.value);
             if (method) KDFiles.locationVars(method).forEach(function (v) {
               var now = unitOf(v);
               if (now === before[v.id]) return;
@@ -1948,14 +2065,14 @@
         });
         function unitOf(v) { return KDFiles.varUnit(method, v, units); }
 
-        form.appendChild(el('div', 'section-label', 'Dimensi'));
+        var dimHead = form.appendChild(el('div', 'section-label', 'Dimensi')), editor = null;
         var fields = el('div', 'form');
         fields.style.padding = '0';
         form.appendChild(fields);
 
         var method = null, inputs = {};
         function loadFields() {
-          method = null;
+          method = editor = null;
           fields.textContent = '';
           var id = select.value;
           return loadMethod(index.methods.filter(function (m) { return m.id === id; })[0]).then(function (m) {
@@ -1963,12 +2080,20 @@
             method = m;
             inputs = {};
             var start = existing ? existing.values || {} : (from === id ? storageGet('kd-static-' + id) || {} : {});
+            dimHead.textContent = m.table ? 'Tabel h–Q' : 'Dimensi';
+            if (m.table) {
+              fields.appendChild(el('div', 'empty', 'Satu baris satu titik, h dari kecil ke besar. Dua kolom dari Excel bisa ditempel di baris pertama. Jarak h paling jauh 5 cm, lebih rapat di dekat 0, karena di antara titik dipakai garis lurus.'));
+              editor = tableEditor(units);
+              if (oldTable) editor.set(oldTable);
+              fields.appendChild(editor.node);
+            }
             var vars = KDFiles.locationVars(m);
             var zeros = KDFiles.gaugeVars(m), h0 = vars.filter(function (v) { return v.id === 'h0'; })[0];
             vars.forEach(function (v) {
               if (v === (h0 || zeros[0])) {
                 fields.appendChild(el('div', 'section-label', 'Koreksi peilschaal'));
                 fields.appendChild(el('div', 'empty', 'Titik nol: angka yang terbaca saat tinggi air sebenarnya 0. Kemiringan: perbandingan tegak : mendatar, tanpa satuan. Contoh lereng 1 : 1,5, isi 1,5. Isi 0 bila peilschaal tegak.'));
+                if (m.table) fields.appendChild(el('div', 'notif warn', 'Biarkan 0 bila h di tabel adalah angka yang terbaca di peilschaal. Isi hanya bila h di tabel adalah tinggi air sebenarnya. Bila keliru, debitnya ikut bergeser.'));
                 if (h0) fields.appendChild(el('div', 'notif warn', 'Isi kemiringan hanya bila C dikalibrasi terhadap tinggi air tegak. Bila C dikalibrasi langsung dari bacaan peilschaal miring, isi 0. Kalau tidak, debit jadi terlalu kecil.'));
               }
               if (v === KDFiles.rangeVars[0]) {
@@ -2014,6 +2139,12 @@
             if (!n) wrong.push(v); else values[v.id] = n;
           });
           if (wrong.length) return notify('Isi dengan angka: ' + labels(wrong), 'error');
+          var read = editor && editor.read(), newTable; // tabel yang tidak berubah tetap memakai id lamanya
+          if (read && read.problem) {
+            if (read.input) { read.input.classList.add('invalid'); read.input.scrollIntoView({ block: 'center' }); }
+            return notify('Tabel belum benar. ' + read.problem, 'error');
+          }
+          if (read && !(oldTable && KDFiles.sameTable(oldTable, read.table))) newTable = Object.assign({ id: KDStore.newId() }, read.table);
           // syarat yang hanya menyangkut dimensi sudah bisa diperiksa sebelum disimpan
           var problem = KDFiles.staticProblem(method, values);
           if (problem) {
@@ -2022,7 +2153,7 @@
           }
 
           // ganti nama: riwayat pengukuran ikut ke nama baru
-          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, subs: subs, units: KDFiles.readUnits(units), sharedH1: shared.hidden ? others.concat(existing ? editName : []).some(function (n) { return locs[n].sharedH1; }) || undefined : $('loc-shared').checked }, existing ? editName : null).then(function (free) {
+          KDStore.saveLocation(name, { method: method.id, values: values, sub: sub, subs: subs, units: KDFiles.readUnits(units), table: newTable ? newTable.id : existing && existing.table, newTable: newTable, sharedH1: shared.hidden ? others.concat(existing ? editName : []).some(function (n) { return locs[n].sharedH1; }) || undefined : $('loc-shared').checked }, existing ? editName : null).then(function (free) {
             if (!free) {
               (sub ? subInput : nameInput).classList.add('invalid');
               var used = fulls.filter(function (n) { return n !== editName && locs[n]; });
@@ -2078,9 +2209,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.41',
+        version: 'v3.42',
         notes: [
-          'Persiapan metode Tabel h–Q: debit dibaca dari tabel milik lokasi. Belum bisa dipakai di versi ini',
+          'Metode baru Tabel h–Q: simpan tabel tinggi air dan debit di lokasi (diketik atau ditempel dari Excel), lalu cukup isi bacaan h. Di luar tabel debit tidak dihitung. Bila tabel diganti, catatan lama tetap memakai tabel lamanya',
           'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama, dan metode sendiri ikut di cadangan',
           'Layar ukur menampilkan pengukuran terakhir, dengan tombol Pakai angka terakhir (dalam jeda waktu ukur) dan Koreksi catatan terakhir',
           'Pembaruan aplikasi selalu mengambil berkas terbaru',
