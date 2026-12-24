@@ -15,6 +15,7 @@
   <script src="../shared/engine.js"></script>
   <script src="../shared/store.js"></script>
   <script src="../shared/files.js"></script>
+  <script src="../shared/method.js"></script>
   <script>
     // Memakai basis data terpisah (kd-test), data aplikasi tidak disentuh.
     const out = document.getElementById('out');
@@ -336,6 +337,39 @@
       log(F.sameLocation(unitLocs.U1, F.readLocations(enc(unitCsv), methods, unitLocs)[0]), 'satuan: impor CSV mempertahankan satuan');
       err('A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=-1', 'tidak boleh minus');
       eq('miring: CSV lokasi', F.readLocations(enc(H + 'A;pintu-sorong;b_cm=150|cc=0.6|h1_miring=1,5'), methods)[0].values, { b: '150', cc: '0.6', h1_miring: '1.5' });
+
+      // metode sendiri di cadangan
+      const contoh = await fetch('../methods/contoh-metode.yaml', { cache: 'no-store' }).then(r => r.text());
+      const row = text => { const p = KDMethod.parse(text).method; return { id: p.id, ver: p.version, text, method: p }; };
+      const v1 = row(contoh), v2 = row(contoh.replace('"1.0"', '"1.1"').replace('C: 1.84', 'C: 1.90').replace('164.6', '169.9'));
+      const withOwn = Object.assign(Object.create(null), methods, { [v1.id]: v2.method, [v1.id + '@1.0']: v1.method, [v1.id + '@1.1']: v2.method });
+      const ownRec = (id, ver, ls) => ({ id, t: '2026-12-01T01:00:00.000Z', loc: 'O1', m: v1.id, ver, in: { h1: '20', b: '100' }, Q: ls / 1000, ls, note: '', warn: [], read: 'manual', photo: null });
+      const ownData = { locations: { O1: { method: v1.id, values: { b: '100' } } }, measurements: [ownRec('o1', '1.0', 164.57460314398455), ownRec('o2', '1.1', 169.94116628998404)], photos: [], own: [v2, v1] };
+      const ownZip = await bytes(await F.backup(ownData, withOwn, {}));
+      const ownJson = JSON.parse(new TextDecoder().decode((await F.unzip(ownZip))['data.json']));
+      eq('metode sendiri: cadangan versi 2, tanpa metode tetap versi 1', [ownJson.version, JSON.parse(new TextDecoder().decode((await F.unzip(await bytes(await F.backup({ locations: {}, measurements: [], photos: [] }, methods, {}))))['data.json'])).version], [2, 1]);
+      const ownBack = await F.readBackup(ownZip, methods); // ponsel lain, metodenya belum ada
+      eq('metode sendiri: dibaca di ponsel lain, tiap catatan dihitung dengan versinya', [ownBack.own.map(r => r.ver), ownBack.locations.length, ownBack.different, ownBack.unchecked, ownBack.skipped], [['1.1', '1.0'], 1, 0, 0, []]);
+      eq('metode sendiri: teks utuh', ownBack.own[1].text === contoh, true);
+      const badZip = await bytes(F.zip([{ name: 'data.json', data: JSON.stringify({ ...ownJson, methods: [{ id: 'x', ver: '1.0', text: contoh.replace('constants:', 'info_html: x\nconstants:') }] }) }]));
+      const badBack = await F.readBackup(badZip, methods);
+      eq('metode sendiri: berkas berbahaya di cadangan dilewati', [badBack.own.length, badBack.locations.length, badBack.unchecked, badBack.skipped.length, badBack.skipped[0].includes('info_html')], [0, 0, 2, 2, true]);
+      const lain = row(contoh.replace('C: 1.84', 'C: 1.85')), isian = row(contoh.replace('"1.0"', '"3.0"').replace('- { id: b,', '- { id: p, label: P, unit: cm }\n    - { id: b,').replace('b: 100 }', 'b: 100, p: 1 }'));
+      eq('metode sendiri: bentrok saat digabung', [KDMethod.mergeConflicts([v1], [v1, v2]), KDMethod.mergeConflicts([v1], [lain]), KDMethod.mergeConflicts([v1], [isian])], [[], [v1.id], [v1.id]]);
+      eq('metode sendiri: CSV catatan', F.logCsv([ownData.measurements[0]], withOwn, ownData.locations).split('\r\n')[1].split(';').slice(3, 6), [v1.id + '@1.0', 'h1_cm=20|b_cm=100', '164.57']);
+      eq('metode sendiri: CSV lokasi bolak-balik', F.readLocations(enc(F.locationsCsv(ownData.locations, withOwn)), withOwn, {})[0], { name: 'O1', method: v1.id, values: { b: '100' } });
+      log(F.readLocations(enc(F.locationsCsv(ownData.locations, withOwn)), methods, {})[0].error.includes('Impor dulu berkas metodenya'), 'metode sendiri: CSV lokasi tanpa metodenya ditolak');
+      await wipe();
+      await S.open(DB, {});
+      const plainOwn = r => ({ id: r.id, ver: r.ver, text: r.text });
+      await S.saveMethod(plainOwn(lain));
+      await S.saveMethod({ id: 'sendiri-lain', ver: '1.0', text: 'x' });
+      const set = own => ({ locations: ownBack.locations, measurements: ownBack.measurements, photos: [], own });
+      await S.importData(set([plainOwn(v1), plainOwn(v2)]), false);
+      eq('metode sendiri: gabung hanya menambah', (await S.ownMethods()).map(r => r.id + r.ver + (r.text === lain.text)), [v1.id + '1.0true', v1.id + '1.1false', 'sendiri-lain1.0false']);
+      await S.importData(set([plainOwn(v1)]), true);
+      eq('metode sendiri: ganti semua, metode lain tetap ada', (await S.ownMethods()).map(r => r.id + r.ver + (r.text === contoh)), [v1.id + '1.0true', 'sendiri-lain1.0false']);
+      S.close();
       await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods, {})), methods), 'Baris judul');
     }
 

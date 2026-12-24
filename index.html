@@ -317,13 +317,16 @@
       // metode buatan pengguna ikut di daftar metode; yang tampil hanya versi tertingginya
       // index.own = semua versi: [{ id, ver, text, method, hidden? }], versi tertinggi lebih dulu
       function addOwnMethods(index) {
-        return KDStore.ownMethods().then(function (rows) {
+        return Promise.all([KDStore.ownMethods(), KDStore.locations()]).then(function (d) {
+          var rows = d[0], locs = d[1];
+          // sudah dihapus dari pilihan, tetapi dipakai lagi oleh lokasi (misalnya dari cadangan atau CSV): tampil lagi
+          function hidden(r) { return r.hidden && !Object.keys(locs).some(function (n) { return locs[n].method === r.id; }); }
           rows.forEach(function (r) { r.method = KDMethod.parse(r.text).method; });
           index.own = rows.filter(function (r) { return r.method; }).sort(function (a, b) {
             return a.id === b.id ? KDMethod.compareVersion(b.ver, a.ver) : a.id < b.id ? -1 : 1;
           });
           index.own.forEach(function (r, i) {
-            if ((i && index.own[i - 1].id === r.id) || r.hidden) return;
+            if ((i && index.own[i - 1].id === r.id) || hidden(r)) return;
             index.methods.push({ id: r.id, name: r.method.name, method: r.method });
           });
           return index;
@@ -1304,7 +1307,7 @@
       // ----- cadangan, CSV lokasi, impor
       function showData(index) {
         return Promise.all([loadMethods(index), KDStore.locations(), KDStore.measurements(), KDStore.photos()]).then(function (d) {
-          renderData(d[0], { locations: d[1], measurements: d[2], photos: d[3] });
+          renderData(d[0], { locations: d[1], measurements: d[2], photos: d[3], own: index.own });
         });
       }
       function renderData(methods, data) {
@@ -1325,7 +1328,7 @@
         } else menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
 
         menu.appendChild(el('div', 'menu-head', 'Cadangan lengkap'));
-        menu.appendChild(el('div', 'empty', 'Satu berkas .zip berisi semua lokasi dan catatan, untuk disimpan atau dipindah ke ponsel lain. Kosongkan tanggal untuk semua catatan.'));
+        menu.appendChild(el('div', 'empty', 'Satu berkas .zip berisi semua lokasi, catatan, dan metode sendiri, untuk disimpan atau dipindah ke ponsel lain. Kosongkan tanggal untuk semua catatan.'));
         function dateField(text) {
           var label = el('label', 'date-row');
           label.appendChild(el('span', 'label', text));
@@ -1431,6 +1434,9 @@
 
       function previewBackup(methods, data, b) {
         var menu = startPreview('Isi cadangan');
+        methods = b.methods;
+        var clash = KDMethod.mergeConflicts(data.own, b.own);
+        var newOwn = b.own.filter(function (r) { return !data.own.some(function (x) { return x.id === r.id && x.ver === r.ver; }); });
         var ids = Object.create(null);
         data.measurements.forEach(function (r) { ids[r.id] = true; });
         var newRows = b.measurements.filter(function (r) { return !ids[r.id]; }).length;
@@ -1442,6 +1448,12 @@
           partial ? 'Sebagian tanggal saja: ' + (b.from || 'awal') + ' s.d. ' + (b.to || 'akhir') : 'Semua tanggal',
           'Belum ada di ponsel ini: ' + newLocs.length + ' lokasi, ' + newRows + ' catatan'
         ]));
+        if (b.own.length) menu.appendChild(noteCard('Metode sendiri: ' + b.own.length, b.own.map(function (r) {
+          return r.method.name + ' (' + r.id + ', versi ' + r.ver + ')' + (newOwn.indexOf(r) >= 0 ? '' : ' · sudah ada');
+        })));
+        if (clash.length) {
+          menu.appendChild(noteCard('Tidak bisa digabung', ['Isi metode ini berbeda dengan yang di ponsel: ' + clash.join(', ') + '. Kalau digabung, debit dan dimensinya bisa tertukar.'])).className = 'card warn-text';
+        }
         if (b.skipped.length) menu.appendChild(noteCard('Tidak bisa dibaca, akan dilewati: ' + b.skipped.length, b.skipped));
         if (b.different) {
           menu.appendChild(noteCard('Q tidak cocok saat dihitung ulang: ' + b.different + ' catatan',
@@ -1458,17 +1470,27 @@
           menu.appendChild(el('div', 'empty', 'Saat digabung, dimensi di ponsel ini yang dipakai.'));
         }
 
-        menu.appendChild(button('action', 'Gabungkan', function () {
-          KDStore.importData(b, false).then(function () {
-            finishImport('Ditambahkan: ' + newLocs.length + ' lokasi, ' + newRows + ' catatan.');
+        // hanya yang perlu disimpan; method bisa dibuat lagi dari text
+        function ready(list, mine) {
+          return Object.assign({}, b, { own: list.map(function (r) {
+            var row = { id: r.id, ver: r.ver, text: r.text };
+            // yang masih dipakai di ponsel tidak ikut tersembunyi
+            if (r.hidden && !mine.some(function (x) { return x.id === r.id; })) row.hidden = true;
+            return row;
+          }) });
+        }
+        if (!clash.length) menu.appendChild(button('action', 'Gabungkan', function () {
+          KDStore.importData(ready(newOwn, data.own), false).then(function () {
+            finishImport('Ditambahkan: ' + newLocs.length + ' lokasi, ' + newRows + ' catatan' + (newOwn.length ? ', ' + newOwn.length + ' metode sendiri' : '') + '.');
           }, importFailed);
         }));
         menu.appendChild(button('action danger', 'Ganti semua data di ponsel ini', function () {
           var text = 'Hapus ' + Object.keys(data.locations).length + ' lokasi dan ' + data.measurements.length +
             ' catatan di ponsel ini, lalu ganti dengan isi cadangan? Tidak bisa dibatalkan.';
           if (partial) text += ' Cadangan ini hanya berisi sebagian tanggal.';
+          if (clash.length) text += ' Metode ' + clash.join(', ') + ' juga diganti.';
           if (!confirm(text)) return;
-          KDStore.importData(b, true).then(function () {
+          KDStore.importData(ready(b.own, []), true).then(function () {
             finishImport('Data diganti: ' + b.locations.length + ' lokasi, ' + b.measurements.length + ' catatan.');
           }, importFailed);
         }));
@@ -2056,9 +2078,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.39',
+        version: 'v3.40',
         notes: [
-          'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama',
+          'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama, dan metode sendiri ikut di cadangan',
           'Layar ukur menampilkan pengukuran terakhir, dengan tombol Pakai angka terakhir (dalam jeda waktu ukur) dan Koreksi catatan terakhir',
           'Pembaruan aplikasi selalu mengambil berkas terbaru',
           'Pintu sorong: peringatan bila bukaan lebih dari 0,83 × tinggi air hulu (dasar: Alminagorta & Merkley 2009). Debitnya tetap dihitung, tetapi hanya perkiraan',

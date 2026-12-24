@@ -1,5 +1,5 @@
 // Berkas ekspor dan impor: CSV, Excel (.xlsx), dan cadangan (.zip). Tanpa DOM, tanpa pustaka luar.
-// `methods` = { id: metode } dari berkas YAML; dipakai untuk satuan parameter.
+// `methods` = { id: metode, 'id@versi': metode } dari berkas YAML; dipakai untuk satuan parameter dan hitung ulang.
 // Format: satu tabel pengukuran, parameter menjelaskan dirinya sendiri (h1_cm=100|cc=0.61).
 (function (root) {
   'use strict';
@@ -302,6 +302,7 @@
   }
 
   // ----- cadangan lengkap: data.json (untuk dipulihkan) + CSV (untuk dibaca)
+  // data.own: metode sendiri, semua versi [{ id, ver, text, hidden? }]
   // options: { from, to: "2026-12-22" atau '' (termasuk hari itu), noPhotos }
   function backup(data, methods, options) {
     var rows = data.measurements.filter(function (r) {
@@ -312,13 +313,16 @@
     rows.forEach(function (r) { if (r.photo) used[r.photo] = true; });
     var photos = options.noPhotos ? [] : data.photos.filter(function (p) { return used[p.id]; });
     return Promise.all(photos.map(function (p) { return new Response(p.blob).arrayBuffer(); })).then(function (blobs) {
+      var own = data.own || [];
       var json = {
-        format: 'kalkulator-debit', version: 1, created: new Date().toISOString(),
+        // 2 = berisi metode sendiri; aplikasi sebelum v3.40 menolaknya dan meminta pembaruan
+        format: 'kalkulator-debit', version: own.length ? 2 : 1, created: new Date().toISOString(),
         from: options.from || '', to: options.to || '',
         locations: Object.keys(data.locations).map(function (name) {
           return { name: name, method: data.locations[name].method, values: data.locations[name].values, sub: data.locations[name].sub, units: data.locations[name].units, sharedH1: data.locations[name].sharedH1 };
         }),
         measurements: rows,
+        methods: own.length ? own.map(function (r) { return { id: r.id, ver: r.ver, text: r.text, hidden: r.hidden }; }) : undefined,
         photos: photos.map(function (p) { return { id: p.id, type: p.type, file: photoFile(p.id) }; })
       };
       return zip([
@@ -408,7 +412,7 @@
   // Hitung ulang Q dengan versi metode yang sama. Hasil: 'cocok', 'beda' (r.recalc diisi),
   // atau 'lewat' (versi metode itu tidak ada di aplikasi)
   function recalculate(r, methods) {
-    var m = methods[r.m];
+    var m = methods[r.m + '@' + r.ver] || methods[r.m];
     delete r.recalc;
     if (!m || m.version !== r.ver) return 'lewat';
     var res = run(m, r.in);
@@ -420,20 +424,35 @@
 
   function isTime(t) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(t) && !isNaN(new Date(t)); }
 
-  // cadangan .zip -> { from, to, locations, measurements, photos, skipped: [teks], different, unchecked }
+  // cadangan .zip -> { from, to, locations, measurements, photos, own, methods, skipped: [teks], different, unchecked }
+  // own: metode sendiri yang lolos pemeriksaan; methods: metode di ponsel ditambah yang dari cadangan
   function readBackup(bytes, methods) {
     return unzip(bytes).then(function (files) {
       var json;
       try { json = JSON.parse(new TextDecoder().decode(files['data.json'])); } catch (e) { json = null; }
       if (!isObject(json) || json.format !== 'kalkulator-debit') throw new Error('Ini bukan cadangan Kalkulator Debit.');
-      if (json.version !== 1) throw new Error('Cadangan dibuat oleh aplikasi yang lebih baru. Perbarui aplikasi dulu.');
-      var out = { from: String(json.from || ''), to: String(json.to || ''), locations: [], measurements: [], photos: [], skipped: [], different: 0, unchecked: 0 };
+      if (json.version !== 1 && json.version !== 2) throw new Error('Cadangan dibuat oleh aplikasi yang lebih baru. Perbarui aplikasi dulu.');
+      var out = { from: String(json.from || ''), to: String(json.to || ''), locations: [], measurements: [], photos: [], own: [], methods: Object.create(null), skipped: [], different: 0, unchecked: 0 };
+
+      // metode sendiri diperiksa seperti saat diimpor satu per satu
+      var known = out.methods;
+      Object.keys(methods).forEach(function (k) { known[k] = methods[k]; });
+      (Array.isArray(json.methods) ? json.methods : []).forEach(function (r, i) {
+        var p = isObject(r) && typeof r.text === 'string' ? root.KDMethod.parse(r.text) : { problems: ['isi tidak benar'] };
+        if (p.problems.length) return out.skipped.push('Metode ' + (isObject(r) && r.id || 'ke-' + (i + 1)) + ': ' + p.problems[0]);
+        var m = p.method, row = { id: m.id, ver: m.version, text: r.text, method: m };
+        if (r.hidden === true) row.hidden = true;
+        out.own.push(row);
+        known[m.id + '@' + m.version] = m;
+        if (!known[m.id] || root.KDMethod.compareVersion(m.version, known[m.id].version) >= 0) known[m.id] = m;
+      });
 
       (Array.isArray(json.locations) ? json.locations : []).forEach(function (l, i) {
         var values = isObject(l) ? readValues(l.values) : null;
         if (!values || typeof l.name !== 'string' || !l.name || typeof l.method !== 'string') {
           return out.skipped.push('Lokasi ' + (isObject(l) && l.name || 'ke-' + (i + 1)) + ': isi tidak benar');
         }
+        if (!known[l.method]) return out.skipped.push('Lokasi ' + l.name + ': metode "' + l.method + '" tidak ada di aplikasi');
         var loc = { name: l.name, method: l.method, values: values };
         if (typeof l.sub === 'string' && l.sub && l.name.length > l.sub.length + 1 && l.name.slice(-l.sub.length - 1) === ' ' + l.sub) loc.sub = l.sub;
         if (readUnits(l.units)) loc.units = readUnits(l.units);
@@ -455,7 +474,7 @@
         };
         if (isTime(r.edited)) row.edited = r.edited;
         if (typeof r.by === 'string' && r.by) row.by = r.by;
-        var check = recalculate(row, methods);
+        var check = recalculate(row, known);
         if (check === 'beda') out.different++;
         if (check === 'lewat') out.unchecked++;
         out.measurements.push(row);

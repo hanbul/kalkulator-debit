@@ -290,10 +290,17 @@
   }
   function clearMeasurements() { return write('measurements', function (s) { s.clear(); }); }
 
-  // data: { locations: [{name,...}], measurements: [...], photos: [...] }
+  // data: { locations: [{name,...}], measurements: [...], photos: [...], own?: [{ id, ver, text, hidden? }] }
   // replace = true: isi lama diganti seluruhnya; false: hanya menambah yang belum ada
+  // metode sendiri yang tidak ada di data tidak pernah dihapus
   function importData(data, replace) {
-    return transact(DATA, 'readwrite', function (tx) {
+    return transact(DATA.concat('meta'), 'readwrite', function (tx) {
+      var meta = tx.objectStore('meta'), own = data.own || [];
+      if (replace) own.forEach(function (v) { meta.delete(methodRange(v.id)); });
+      own.forEach(function (v) {
+        var key = 'method:' + v.id + '@' + v.ver;
+        meta.count(key).onsuccess = function (e) { if (!e.target.result) meta.put({ k: key, v: v }); };
+      });
       DATA.forEach(function (name) {
         var s = tx.objectStore(name);
         if (replace) s.clear();

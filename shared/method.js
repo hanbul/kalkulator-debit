@@ -360,6 +360,19 @@
     return { method: method, problems: problems, examples: examples };
   }
 
+  function inputNames(m, kind) { return m.variables[kind].map(function (v) { return v.id + ' ' + v.unit; }).sort().join(', '); }
+  // dua daftar versi (ponsel dan cadangan) tidak bisa digabung: versi sama isinya beda, atau isiannya beda
+  function mergeConflicts(mine, theirs) {
+    var ids = [];
+    theirs.forEach(function (t) {
+      var clash = mine.some(function (m) {
+        return m.id === t.id && (m.ver === t.ver ? m.text !== t.text
+          : ['dynamic', 'static'].some(function (k) { return inputNames(m.method, k) !== inputNames(t.method, k); }));
+      });
+      if (clash && ids.indexOf(t.id) < 0) ids.push(t.id);
+    });
+    return ids;
+  }
   // Boleh disimpan? Lokasi dan catatan lama harus tetap cocok dengan isian metodenya.
   // text, method: berkas yang diimpor; stored: semua versi di ponsel dengan id itu, tertinggi dulu
   // [{ ver, text, method, hidden? }]; used: dipakai lokasi atau catatan
@@ -373,13 +386,12 @@
     if (compareVersion(method.version, top.ver) <= 0) {
       problems.push('Versi ' + top.ver + ' sudah dipakai lokasi atau catatan. Naikkan "version" di berkas ini supaya catatan lama tidak tertukar.');
     }
-    function names(m, kind) { return m.variables[kind].map(function (v) { return v.id + ' ' + v.unit; }).sort().join(', '); }
     ['dynamic', 'static'].forEach(function (kind) {
-      var before = names(top.method, kind), now = names(method, kind);
+      var before = inputNames(top.method, kind), now = inputNames(method, kind);
       if (before !== now) problems.push('Isian "' + kind + '" berubah (sebelumnya: ' + (before || 'tidak ada') + '; sekarang: ' + (now || 'tidak ada') + '), padahal sudah dipakai. Pakai "id" baru untuk metode ini.');
     });
     return { problems: problems, only: false };
   }
 
-  root.KDMethod = { parse: parse, compareVersion: compareVersion, replaceCheck: replaceCheck };
+  root.KDMethod = { parse: parse, compareVersion: compareVersion, replaceCheck: replaceCheck, mergeConflicts: mergeConflicts };
 })(self);
