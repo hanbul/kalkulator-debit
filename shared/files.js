@@ -201,7 +201,7 @@
     });
     return problem || few || { table: table };
   }
-  // ----- metode kecepatan–luas (current meter): isiannya daftar titik, selalu m, m/s, dan detik, disimpan sebagai teks angka
+  // ----- metode kecepatan–luas (current meter dan pelampung): isiannya daftar titik, selalu m, m/s, dan detik, disimpan sebagai teks angka
   // { way: 'mid' | 'mean', tool?, meter?: { min?, ranges: [{ to?, a, b }] }, pts: [{ x, d, v? }] }; tool = nama alat
   //   pts pertama dan terakhir = tepi air, kecepatannya 0. x = jarak dari tepi, d = kedalaman.
   //   v = { d2, d6, d8 }: bacaan di 0,2d / 0,6d / 0,8d, masing-masing [kecepatan] atau [putaran, detik]; tanpa v = titik profil.
@@ -368,11 +368,72 @@
     });
     return out;
   }
+  // ----- pelampung: { k, len, secs: [[{ x, d }]], tracks: [{ x, t: [detik] }] }; secs: 1 sampai 3 penampang, titik pertama dan terakhir = tepi air
+  function runFloat(s) {
+    if (!s || !s.secs || !s.secs.length) return refuse('Isi penampang: jarak dan kedalaman dari tepi ke tepi.');
+    var k = num(s.k), len = num(s.len), secs = [], width = 0;
+    for (var i = 0; i < s.secs.length; i++) {
+      var title = 'Penampang' + (s.secs.length > 1 ? ' ' + (i + 1) : '');
+      var list = s.secs[i].length < 2 ? { problem: 'isi minimal dua titik, yaitu kedua tepi air.' } : readSection(s.secs[i], function (n) { return 'titik ' + (n + 1); });
+      if (list.problem) return refuse(title + ': ' + list.problem);
+      secs.push(list);
+      width = Math.max(width, list[list.length - 1].x - list[0].x);
+    }
+    if (!(k > 0)) return refuse('Isi koefisien k, lebih dari 0.');
+    if (!(len > 0)) return refuse('Isi panjang lintasan, lebih dari 0.');
+    if (!s.tracks || !s.tracks.length) return refuse('Isi minimal satu lintasan: jarak dari tepi dan waktu tempuh.');
+    var tracks = [], single = [], quick = [];
+    for (i = 0; i < s.tracks.length; i++) {
+      var x = num(s.tracks[i].x), times = s.tracks[i].t.map(num), name = 'Lintasan ' + (i + 1);
+      if (isNaN(x)) return refuse(name + ': isi jarak dari tepi.');
+      if (i && x <= tracks[i - 1].x) return refuse(name + ': jarak ' + short(x, 3) + ' m harus lebih besar dari ' + short(tracks[i - 1].x, 3) + ' m di lintasan sebelumnya.');
+      if (secs.some(function (list) { return x <= list[0].x || x >= list[list.length - 1].x; })) return refuse(name + ' (' + short(x) + ' m) harus berada di antara kedua tepi air di semua penampang.');
+      if (!times.length || times.some(function (t) { return !(t > 0); })) return refuse(name + ': isi waktu tempuh dalam detik, lebih dari 0.');
+      var mean = times.reduce(function (a, b) { return a + b; }, 0) / times.length;
+      tracks.push({ x: x, time: mean, surface: len / mean, v: k * len / mean });
+      if (times.length < 2) single.push(i + 1);
+      if (mean < 40) quick.push(i + 1);
+    }
+    // setiap penampang: titik lintasan disisipkan di antara titik dasar, lalu mean-section (Tabel B.3)
+    var parts = null;
+    secs.forEach(function (list) {
+      var all = list.map(function (p, n) { return n && n < list.length - 1 ? { x: p.x, d: p.d } : { x: p.x, d: p.d, v: 0 }; });
+      tracks.forEach(function (t) {
+        for (var n = 1; all[n].x < t.x; n++);
+        if (all[n].x === t.x) all[n].v = t.v;
+        else all.splice(n, 0, { x: t.x, d: all[n - 1].d + (all[n].d - all[n - 1].d) * (t.x - all[n - 1].x) / (all[n].x - all[n - 1].x), v: t.v });
+      });
+      var own = meanSection(all);
+      if (!parts) parts = own.map(function () { return { area: 0, q: 0 }; });
+      own.forEach(function (p, n) {
+        parts[n].area += p.area / secs.length;
+        parts[n].q += p.q / secs.length;
+      });
+    });
+    var warnings = [];
+    // SNI 8066:2015 pasal 8.3.2
+    if (tracks.length < 3) warnings.push('SNI 8066 meminta paling sedikit 3 lintasan, baru ada ' + tracks.length + '.');
+    if (single.length) warnings.push('Ukur paling sedikit dua kali: lintasan ' + single.join(', ') + '.');
+    if (quick.length && len < 3 * width) warnings.push('Waktu tempuh kurang dari 40 detik (lintasan ' + quick.join(', ') + '). Boleh hanya bila ruas lurusnya paling sedikit 3 × lebar aliran = ' + short(3 * width, 1) + ' m.');
+    if (k < 0.5 || k > 0.98) warnings.push('Koefisien k di luar rentang SNI 8066 (0,50 sampai 0,98).');
+    return surveyResult(total(parts, 'q'), total(parts, 'area'), 'Pelampung, ' + tracks.length + ' lintasan, ' + secs.length + ' penampang, k = ' + short(k), warnings, parts, tracks);
+  }
+  function readFloatSurvey(s) {
+    return {
+      k: need(s.k), len: need(s.len),
+      secs: listOf(s.secs, 3, function (pts) { return listOf(pts, MAX_POINTS, readPoint); }),
+      tracks: listOf(s.tracks, MAX_POINTS, function (t) { return { x: need(t.x), t: listOf(t.t, 3, need) }; })
+    };
+  }
   // run: hasil seperti metode lain, ditambah area, speed, parts, dan list; read: dari cadangan; pack: teks untuk kolom parameter
   var SURVEYS = {
     meter: {
       run: runMeter, read: strict(readMeterSurvey),
       pack: function (s) { return 'cara=' + WAYS[s.way].toLowerCase() + '|titik=' + s.pts.filter(function (p) { return p.v; }).length; }
+    },
+    float: {
+      run: runFloat, read: strict(readFloatSurvey),
+      pack: function (s) { return 'k=' + s.k + '|L_m=' + s.len + '|lintasan=' + s.tracks.length + '|penampang=' + s.secs.length; }
     }
   };
   // kebalikan readTable: baris sel berisi angka cm dan l/s, sel kosong = ''

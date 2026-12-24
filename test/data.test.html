@@ -602,15 +602,69 @@
       eq('CSV lokasi bolak-balik: tanpa dimensi', F.readLocations(enc(F.locationsCsv(data.locations, known)), known, {}), [{ name: 'K1', method: 'current-meter', values: {} }]);
     }
 
+    async function testFloat(methods) {
+      const F = KDFiles, M = methods.pelampung, go = s => F.run(M, {}, s);
+      const near = (name, got, want, tol) => log(Math.abs(got - want) <= tol, name + ' — ' + got);
+      const sec = (...rows) => rows.map(([x, d]) => ({ x: String(x), d: String(d) }));
+      const tr = (x, ...t) => ({ x: String(x), t: t.map(String) });
+      // SNI 8066:2015 Tabel B.3 bagian 1–4: luas 15,4; 18; 21,9; 30,7 m², kecepatan permukaan di batas 0; 0,74; 0,95; 1,28; 1,4 m/s, k 0,85.
+      // Luasnya ditiru dengan kedalaman 1 m, jadi lebar = luas. Bagian 5 di tabel itu tidak konsisten, tidak dipakai.
+      // Bagian 2: tabelnya menulis 0,85 × 0,845 = 0,722, padahal 0,718; selisih debitnya 0,5 %.
+      const b3 = go({ k: '0.85', len: '100', secs: [sec([0, 1], [118.1, 1])], tracks: [[15.4, .74], [33.4, .95], [55.3, 1.28], [86, 1.4]].map(([x, v]) => tr(x, 100 / v, 100 / v)) });
+      [4.836, 12.996, 20.739, 34.967].forEach((q, i) => near('SNI Tabel B.3 bagian ' + (i + 1) + ' (tercetak ' + q + ')', b3.parts[i].q, i === 1 ? 18 * 0.85 * 0.845 : q, q * 0.002));
+
+      // hitung tangan: lebar 4 m, dalam 1 m, k 0,8, L 20 m, t 40 detik -> v 0,4; luas 1 + 1 + 1 + 1; Q = 0,2 + 0,4 + 0,4 + 0,2
+      const box = { k: '0.8', len: '20', secs: [sec([0, 1], [4, 1])], tracks: [tr(1, 40, 40), tr(2, 38, 42), tr(3, 40, 40)] };
+      near('hitung tangan', go(box).Q, 1.2, 1e-12);
+      eq('tanpa peringatan', go(box).warnings, []);
+      // titik dasar di antara dua lintasan ikut dihitung; lintasan di antara titik dasar memakai kedalaman di garis lurus
+      const vee = { ...box, secs: [sec([0, 0], [2, 1], [4, 0])] };
+      near('penampang segitiga: luas', go(vee).area, 2, 1e-12);
+      near('penampang segitiga: Q', go(vee).Q, 0.25 * 0.2 + 0.75 * 0.4 + 0.75 * 0.4 + 0.25 * 0.2, 1e-12);
+      near('titik dasar di antara lintasan', go({ ...vee, tracks: [tr(1, 40, 40), tr(3, 40, 40)] }).Q, 0.05 + 1.5 * 0.4 + 0.05, 1e-12);
+      // dua penampang: rata-rata luas tiap bagian (Tabel B.3: hulu 15,2 dan hilir 15,6 -> 15,4)
+      const both = go({ ...box, secs: [box.secs[0], vee.secs[0]] });
+      near('dua penampang: Q rata-rata', both.Q, (go(box).Q + go(vee).Q) / 2, 1e-12);
+      near('dua penampang: luas bagian rata-rata', both.parts[0].area, (1 + 0.25) / 2, 1e-12);
+      near('lebar penampang boleh berbeda', go({ ...box, secs: [box.secs[0], sec([0, 1], [5, 1])] }).Q, (1.2 + 1.4) / 2, 1e-12);
+
+      const warn = (name, s, part) => log(go(s).warnings.join(' ').includes(part), 'peringatan: ' + name);
+      warn('dua lintasan', { ...box, tracks: box.tracks.slice(0, 2) }, 'paling sedikit 3 lintasan, baru ada 2');
+      warn('satu kali', { ...box, tracks: [tr(1, 40), ...box.tracks.slice(1)] }, 'dua kali: lintasan 1.');
+      warn('kurang dari 40 detik di lintasan pendek', { ...box, len: '10', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }, '3 × lebar aliran = 12 m');
+      eq('kurang dari 40 detik, lintasan 3 × lebar', go({ ...box, len: '12', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }).warnings, []);
+      warn('k', { ...box, k: '1' }, 'di luar rentang');
+      const no = (name, s, part) => { const r = go(s); log(!r.ok && r.message.includes(part), 'pelampung ditolak: ' + name + ' — ' + r.message); };
+      no('kosong', null, 'Isi penampang');
+      no('satu titik', { ...box, secs: [sec([0, 1])] }, 'minimal dua titik');
+      no('penampang tidak urut', { ...box, secs: [box.secs[0], sec([0, 1], [3, 1], [2, 1])] }, 'Penampang 2: titik 3: jarak');
+      no('k nol', { ...box, k: '0' }, 'koefisien k');
+      no('L kosong', { ...box, len: '' }, 'panjang lintasan');
+      no('tanpa lintasan', { ...box, tracks: [] }, 'minimal satu lintasan');
+      no('lintasan di tepi', { ...box, tracks: [tr(0, 40)] }, 'di antara kedua tepi');
+      no('lintasan di luar salah satu penampang', { ...box, secs: [box.secs[0], sec([0, 1], [2.5, 1])] }, 'Lintasan 3 (3 m)');
+      no('lintasan tidak urut', { ...box, tracks: [tr(2, 40), tr(1, 40)] }, 'Lintasan 2: jarak 1 m');
+      no('waktu kosong', { ...box, tracks: [tr(2)] }, 'waktu tempuh');
+      no('waktu nol', { ...box, tracks: [tr(2, 40, 0)] }, 'waktu tempuh');
+
+      const known = { ...methods, 'pelampung@1.0': M }, survey = { ...box, secs: [box.secs[0], vee.secs[0]] };
+      const r = { id: 'p1', t: '2026-12-24T03:00:00.000Z', loc: '', m: 'pelampung', ver: '1.0', in: {}, survey, Q: both.Q, ls: both.litersPerSecond, note: both.flowType, warn: [], read: 'manual', photo: null };
+      const zip = async () => new Uint8Array(await (await F.backup({ locations: {}, measurements: [r], photos: [], tables: {}, own: [] }, known, {})).arrayBuffer());
+      const back = await F.readBackup(await zip(), known, {});
+      eq('cadangan pelampung: utuh dan Q cocok', [back.different, back.unchecked, back.skipped, back.measurements[0].survey], [0, 0, [], survey]);
+      eq('CSV pelampung', F.logCsv([r], known, {}).split('\r\n')[1].split(';')[4], 'k=0.8|L_m=20|lintasan=3|penampang=2|luas_m2=' + both.area.toFixed(4) + '|v_m/s=' + both.speed.toFixed(4));
+    }
+
     (async () => {
       try {
         await testStore();
         const methods = {};
-        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum', 'tabel-hq', 'tabel-h1-h2', 'current-meter']) methods[id] = await fetchMethod(id);
+        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum', 'tabel-hq', 'tabel-h1-h2', 'current-meter', 'pelampung']) methods[id] = await fetchMethod(id);
         await testExport(methods);
         await testImport(methods);
         await testTable(methods);
         await testSurvey(methods);
+        await testFloat(methods);
       } catch (e) { log(false, 'berhenti: ' + e.message); }
       await wipe();
       const h = document.createElement('h1');

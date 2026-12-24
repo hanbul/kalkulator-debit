@@ -4,6 +4,7 @@ methods:
   - { id: ambang-lebar, file: ambang-lebar.yaml, name: "Debit Ambang Lebar" }
   - { id: debit-umum,   file: debit-umum.yaml,   name: "Debit Umum (Q = C·h^a)" }
   - { id: current-meter, file: current-meter.yaml, name: "Current meter" }
+  - { id: pelampung,    file: pelampung.yaml,    name: "Pelampung" }
   # table: debit dari tabel milik lokasi, jadi tidak ada di Hitung cepat
   - { id: tabel-hq,     file: tabel-hq.yaml,     name: "Tabel h–Q", table: true }
   - { id: tabel-h1-h2,  file: tabel-h1-h2.yaml,  name: "Tabel hulu–hilir", table: true }

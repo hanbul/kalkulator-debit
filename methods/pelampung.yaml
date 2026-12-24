@@ -1,0 +1,40 @@
+# Metode: kecepatan–luas dengan pelampung permukaan.
+# Isiannya daftar titik penampang dan lintasan, jadi rumusnya tidak ditulis di sini: lihat runFloat di shared/files.js.
+id: pelampung
+version: "1.0"  # naikkan bila cara menghitung berubah; dicatat di setiap pengukuran
+name: Pelampung
+description: >
+  Pakai bila pengukuran dengan current meter tidak bisa dilakukan. Kecepatan
+  rata-rata di satu lintasan: v = k × L ÷ t, dengan L panjang lintasan dan t
+  waktu tempuh (rata-rata dari ulangannya). Debit = jumlah dari luas ×
+  kecepatan semua bagian.
+
+
+  Bagian penampang dibatasi oleh lintasan. Kecepatan satu bagian = rata-rata
+  kecepatan di kedua batasnya, dan di tepi air dianggap 0. Luasnya dari jarak
+  dan kedalaman yang diisi di penampang.
+
+
+  Penampang bisa lebih dari satu, misalnya di hulu dan hilir lintasan seperti
+  di SNI 8066. Debit dihitung untuk setiap penampang lalu dirata-rata; ini sama
+  dengan merata-rata luas setiap bagian. Semua jarak diukur dari tepi yang sama.
+  Bila posisi pelampung di hulu dan hilir berbeda, isi rata-ratanya.
+
+
+  Koefisien k mengubah kecepatan permukaan menjadi kecepatan rata-rata,
+  rentangnya 0,50 sampai 0,98. Sebaiknya dicari dengan membandingkan terhadap
+  current meter. Nilai awal 0,85 berasal dari contoh SNI 8066. Untuk saluran
+  dangkal USBR memberi nilai lebih kecil: 0,66 di kedalaman 0,3 m, 0,68 di
+  0,6 m, dan 0,72 di 1,2 m.
+
+
+  SNI 8066 meminta paling sedikit 3 lintasan, 2 kali per lintasan, dan ruas
+  lurus paling sedikit 3 × lebar aliran atau waktu tempuh paling sedikit 40
+  detik.
+reference: "SNI 8066:2015, Tata cara pengukuran debit aliran sungai dan saluran terbuka menggunakan alat ukur arus dan pelampung (pasal 8.3.2, rumus 13 dan 14, Tabel B.3). Nilai k saluran dangkal: USBR, Water Measurement Manual, Tabel 13-1, https://www.usbr.gov/tsc/techreferences/mands/wmm/chap13_10.html"
+
+survey: float  # isian berupa daftar titik penampang dan lintasan
+
+variables:
+  dynamic: []
+  static: []

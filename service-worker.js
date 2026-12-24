@@ -1,4 +1,4 @@
-const CACHE = 'kalkulator-debit-v3.47';
+const CACHE = 'kalkulator-debit-v3.48';
 const ASSETS = [
   './index.html',
   './debit-pintu-sorong.html',
@@ -15,6 +15,7 @@ const ASSETS = [
   './methods/ambang-lebar.yaml',
   './methods/debit-umum.yaml',
   './methods/current-meter.yaml',
+  './methods/pelampung.yaml',
   './methods/tabel-hq.yaml',
   './methods/tabel-h1-h2.yaml',
   './methods/contoh-metode.yaml',
