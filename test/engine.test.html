@@ -312,6 +312,19 @@
         eq('isi mengembang ditolak', parse(bom).problems.join(), 'Isi berkas terlalu banyak.');
         eq('berkas besar ditolak', parse('#'.repeat(100001)).problems.length, 1);
         ['', 'halo', '- 1', '\u0000PK'].forEach(t => log(parse(t).method === null, 'bukan berkas metode: ' + JSON.stringify(t)));
+        // mengganti metode yang sudah terpasang
+        const v = (dari, ke) => { const text = contoh.replace(dari, ke); return { text, method: parse(text).method, ver: parse(text).method.version }; };
+        const v1 = v('', ''), naik = v('"1.0"', '"1.1"'), ubah = v('C: 1.84', 'C: 1.85');
+        const isian = v('- { id: b,', '- { id: p, label: P, unit: cm }\n    - { id: b,');
+        const ganti = (baru, lama, dipakai) => { const r = KDMethod.replaceCheck(baru.text, baru.method, lama, dipakai); return (r.only ? 'ganti ' : '') + r.problems.map(s => s.slice(0, 22)).join('|'); };
+        eq('ganti: belum ada', ganti(v1, [], false), '');
+        eq('ganti: isi sama', ganti(v1, [v1], true), 'Metode ini sudah terpa');
+        eq('ganti: belum dipakai, bebas', [ganti(ubah, [v1], false), ganti(isian, [v1], false)].join(), 'ganti ,ganti ');
+        eq('ganti: dipakai, versi sama ditolak', ganti(ubah, [v1], true), 'Versi 1.0 sudah dipaka');
+        eq('ganti: dipakai, versi naik', ganti(naik, [v1], true), '');
+        eq('ganti: dipakai, versi turun ditolak', ganti(v1, [naik, v1], true), 'Versi 1.1 sudah dipaka');
+        eq('ganti: dipakai, isian berubah ditolak', ganti(isian, [v1], true), 'Versi 1.0 sudah dipaka|Isian "static" berubah');
+        eq('ganti: dipasang lagi setelah dihapus', ganti(v1, [Object.assign({ hidden: true }, v1)], true), '');
         eq('urutan versi', [['1.10', '1.9'], ['1.0', '1'], ['1.0', '2.0']].map(v => Math.sign(KDMethod.compareVersion(v[0], v[1]))).join(), '1,0,-1');
 
         finish();

@@ -360,5 +360,26 @@
     return { method: method, problems: problems, examples: examples };
   }
 
-  root.KDMethod = { parse: parse, compareVersion: compareVersion };
+  // Boleh disimpan? Lokasi dan catatan lama harus tetap cocok dengan isian metodenya.
+  // text, method: berkas yang diimpor; stored: semua versi di ponsel dengan id itu, tertinggi dulu
+  // [{ ver, text, method, hidden? }]; used: dipakai lokasi atau catatan
+  // hasil: { problems: [teks], only: versi lain dihapus saat disimpan }
+  function replaceCheck(text, method, stored, used) {
+    var top = stored[0], problems = [];
+    if (!top) return { problems: problems, only: false };
+    if (!top.hidden && top.text === text) return { problems: ['Metode ini sudah terpasang, isinya sama.'], only: false };
+    if (!used) return { problems: problems, only: true };
+    if (top.hidden && top.text === text) return { problems: problems, only: false }; // dipasang lagi setelah dihapus
+    if (compareVersion(method.version, top.ver) <= 0) {
+      problems.push('Versi ' + top.ver + ' sudah dipakai lokasi atau catatan. Naikkan "version" di berkas ini supaya catatan lama tidak tertukar.');
+    }
+    function names(m, kind) { return m.variables[kind].map(function (v) { return v.id + ' ' + v.unit; }).sort().join(', '); }
+    ['dynamic', 'static'].forEach(function (kind) {
+      var before = names(top.method, kind), now = names(method, kind);
+      if (before !== now) problems.push('Isian "' + kind + '" berubah (sebelumnya: ' + (before || 'tidak ada') + '; sekarang: ' + (now || 'tidak ada') + '), padahal sudah dipakai. Pakai "id" baru untuk metode ini.');
+    });
+    return { problems: problems, only: false };
+  }
+
+  root.KDMethod = { parse: parse, compareVersion: compareVersion, replaceCheck: replaceCheck };
 })(self);

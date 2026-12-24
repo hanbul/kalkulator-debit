@@ -16,7 +16,8 @@
 // photos:       { id, type, blob } — disiapkan untuk fase 6
 // meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama bangunan yang disematkan, berurutan;
 //               'settings': setelan aplikasi { gap, by };
-//               'method:<id>@<versi>': metode buatan pengguna { id, ver, text }, text = isi berkas YAML apa adanya
+//               'method:<id>@<versi>': metode buatan pengguna { id, ver, text, hidden? },
+//               text = isi berkas YAML apa adanya; hidden = sudah dihapus dari pilihan, disimpan untuk catatan lama
 (function (root) {
   'use strict';
 
@@ -266,7 +267,15 @@
       };
     });
   }
-  function saveMethod(v) { return write('meta', function (s) { s.put({ k: 'method:' + v.id + '@' + v.ver, v: v }); }); }
+  function methodRange(id) { return root.IDBKeyRange.bound('method:' + id + '@', 'method:' + id + '@\uffff'); }
+  // only = true: versi lain dengan id yang sama dihapus
+  function saveMethod(v, only) {
+    return write('meta', function (s) {
+      if (only) s.delete(methodRange(v.id));
+      s.put({ k: 'method:' + v.id + '@' + v.ver, v: v });
+    });
+  }
+  function removeMethod(id) { return write('meta', function (s) { s.delete(methodRange(id)); }); }
 
   function addMeasurement(row) { return write('measurements', function (s) { s.add(row); }); }
   function removeMeasurement(id) { return write('measurements', function (s) { s.delete(id); }); }
@@ -299,7 +308,7 @@
   root.KDStore = {
     settings: settings, saveSettings: saveSettings, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
-    ownMethods: ownMethods, saveMethod: saveMethod,
+    ownMethods: ownMethods, saveMethod: saveMethod, removeMethod: removeMethod,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
     close: function () { db.close(); }

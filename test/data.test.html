@@ -113,6 +113,16 @@
       eq('sub: tiga sekaligus', [await S.saveLocation('M1', { ...point('ka', '3'), subs: ['ka', 'ki', 'tg'] }, null), await many(), (await S.locations())['M1 tg'].sub], [true, ['M1 ka', 'M1 ki', 'M1 tg'], 'tg']);
       eq('sub: satu kode sudah ada, tidak ada yang tersimpan', [await S.saveLocation('M1', { ...point('kb', '3'), subs: ['kb', 'ki'] }, null), await many()], [false, ['M1 ka', 'M1 ki', 'M1 tg']]);
       // setelan umum
+      const own = (ver, text) => ({ id: 'sendiri-a', ver, text });
+      await S.saveMethod(own('1.0', 'x'));
+      await S.saveMethod(own('1.1', 'y'));
+      await S.saveMethod({ id: 'sendiri-a-b', ver: '1.0', text: 'z' });
+      eq('metode sendiri: semua versi tersimpan', (await S.ownMethods()).map(r => r.id + '@' + r.ver).sort(), ['sendiri-a-b@1.0', 'sendiri-a@1.0', 'sendiri-a@1.1']);
+      await S.saveMethod(own('2.0', 'w'), true);
+      eq('metode sendiri: menggantikan versi lain, id mirip tidak ikut', (await S.ownMethods()).map(r => r.id + '@' + r.ver).sort(), ['sendiri-a-b@1.0', 'sendiri-a@2.0']);
+      await S.removeMethod('sendiri-a');
+      eq('metode sendiri: dihapus, setelan dan sematan utuh', [(await S.ownMethods()).map(r => r.id), (await S.settings()).gap], [['sendiri-a-b'], 60]);
+      await S.removeMethod('sendiri-a-b');
       eq('setelan: awal', await S.settings(), { gap: 60, by: '' });
       await S.saveSettings({ gap: 30, by: 'Budi; "A"' });
       eq('setelan: tersimpan', await S.settings(), { gap: 30, by: 'Budi; "A"' });

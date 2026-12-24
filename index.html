@@ -315,7 +315,7 @@
       }
 
       // metode buatan pengguna ikut di daftar metode; yang tampil hanya versi tertingginya
-      // index.own = semua versi: [{ id, ver, text, method }], versi tertinggi lebih dulu
+      // index.own = semua versi: [{ id, ver, text, method, hidden? }], versi tertinggi lebih dulu
       function addOwnMethods(index) {
         return KDStore.ownMethods().then(function (rows) {
           rows.forEach(function (r) { r.method = KDMethod.parse(r.text).method; });
@@ -323,7 +323,7 @@
             return a.id === b.id ? KDMethod.compareVersion(b.ver, a.ver) : a.id < b.id ? -1 : 1;
           });
           index.own.forEach(function (r, i) {
-            if (i && index.own[i - 1].id === r.id) return;
+            if ((i && index.own[i - 1].id === r.id) || r.hidden) return;
             index.methods.push({ id: r.id, name: r.method.name, method: r.method });
           });
           return index;
@@ -540,6 +540,17 @@
 
       // ----- metode buatan pengguna: impor dari berkas YAML
       function showMethods(index) {
+        return Promise.all([KDStore.locations(), KDStore.measurements()]).then(function (d) { renderMethods(index, d[0], d[1]); });
+      }
+      function renderMethods(index, locs, rows) {
+        // { locs: [nama], count: jumlah catatan }
+        function usage(id) {
+          return {
+            locs: Object.keys(locs).filter(function (n) { return locs[n].method === id; }),
+            count: rows.filter(function (r) { return r.m === id; }).length
+          };
+        }
+        function versions(id) { return index.own.filter(function (r) { return r.id === id; }); }
         setTitle('Metode sendiri', 'Tersimpan di ponsel ini');
         $('backBtn').hidden = false;
         $('backBtn').href = '?tab=hitung';
@@ -558,13 +569,40 @@
           }).then(function (text) { downloadYaml(text, 'contoh-metode'); }).catch(function (e) { alert('Contoh gagal diunduh: ' + e.message); });
         }));
         var result = menu.appendChild(el('div'));
-        if (index.own.length) menu.appendChild(el('div', 'menu-head', 'Terpasang'));
-        index.methods.forEach(function (m) {
-          if (!m.method) return;
+        var installed = index.methods.filter(function (m) { return m.method; });
+        if (installed.length) menu.appendChild(el('div', 'menu-head', 'Terpasang. Ketuk untuk melihat, mengunduh, atau menghapus'));
+        installed.forEach(function (m) {
           var a = menu.appendChild(el('a', 'card', m.name));
-          a.href = '?m=' + encodeURIComponent(m.id);
+          a.href = '#';
+          a.setAttribute('role', 'button');
           a.appendChild(el('small', '', m.id + ' · versi ' + m.method.version));
+          a.addEventListener('click', function (e) { e.preventDefault(); showMethod(m); });
         });
+        function showMethod(m) {
+          var use = usage(m.id), list = versions(m.id), box = $('menuBody');
+          $('menuTitle').textContent = m.name;
+          box.textContent = '';
+          box.appendChild(el('div', 'empty', m.id + ', versi ' + list[0].ver + '. Dipakai ' + use.locs.length + ' lokasi dan ' + use.count + ' catatan.' +
+            (list.length > 1 ? ' Versi lama disimpan untuk catatan lama: ' + list.slice(1).map(function (r) { return r.ver; }).join(', ') + '.' : '')));
+          box.appendChild(el('a', 'action', 'Hitung')).href = '?m=' + encodeURIComponent(m.id);
+          box.appendChild(button('action secondary', 'Informasi metode', function () {
+            closeDialog($('menuDialog'));
+            showInfo(m.method);
+          }));
+          box.appendChild(button('action secondary', 'Unduh berkas', function () { downloadYaml(list[0].text, m.id + '-v' + list[0].ver.replace(/\./g, '-')); }));
+          box.appendChild(button('action danger', 'Hapus metode ini', function () {
+            if (use.locs.length) {
+              return alert('Belum bisa dihapus: masih dipakai lokasi ' + use.locs.slice(0, 5).join(', ') + (use.locs.length > 5 ? ', dan ' + (use.locs.length - 5) + ' lainnya' : '') + '. Hapus lokasi itu dulu.');
+            }
+            if (!confirm(use.count ? 'Hapus metode "' + m.name + '" dari pilihan? ' + use.count + ' catatannya tetap ada dan tetap bisa dikoreksi.'
+              : 'Hapus metode "' + m.name + '"? Berkasnya ikut terhapus dari aplikasi.')) return;
+            (use.count ? KDStore.saveMethod({ id: m.id, ver: list[0].ver, text: list[0].text, hidden: true }) : KDStore.removeMethod(m.id)).then(function () {
+              try { localStorage.removeItem('kd-static-' + m.id); } catch (e) { /* hanya isian terakhir */ }
+              location.reload();
+            }, function (e) { alert('Metode gagal dihapus: ' + saveError(e) + '.'); });
+          }));
+          openDialog($('menuDialog'));
+        }
         picker.addEventListener('change', function () {
           var file = picker.files[0];
           if (!file) return;
@@ -574,23 +612,27 @@
             try { text = new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
             catch (e) { text = new TextDecoder('windows-1252').decode(buffer); }
             var p = KDMethod.parse(text);
-            var problems = p.problems.length ? p.problems : methodConflict(index, p.method);
-            if (!problems.length) return previewMethod(p, text);
+            var problems = p.problems, id = p.method && p.method.id, old = versions(id), check;
+            if (!problems.length) {
+              var use = usage(id);
+              check = KDMethod.replaceCheck(text, p.method, old, use.locs.length + use.count > 0);
+              problems = check.problems;
+              if (!problems.length) return previewMethod(p, text, check.only, old[0] && !old[0].hidden ? 'Versi ' + old[0].ver + ' sudah terpasang, dipakai ' + use.locs.length + ' lokasi dan ' + use.count + ' catatan.' +
+                (check.only ? ' Isinya diganti.' : ' Pengukuran berikutnya memakai versi ' + p.method.version + '. Catatan lama tidak berubah.') : '');
+            }
             result.appendChild(noteCard('Ditolak: ' + file.name, problems)).className = 'card warn-text';
           }).catch(function (e) { result.appendChild(noteCard('Tidak bisa dibaca', [e.message])); }).then(function () { picker.value = ''; });
         });
       }
       function downloadYaml(text, name) { download(new Blob([text], { type: 'application/yaml' }), name + '.yaml'); }
-      // alasan metode ini tidak boleh disimpan; kosong bila boleh
-      function methodConflict(index, method) {
-        return index.own.some(function (r) { return r.id === method.id; }) ? ['Metode dengan id "' + method.id + '" sudah terpasang.'] : [];
-      }
-      function previewMethod(p, text) {
+      // only: versi lain dihapus; replaced: keterangan bila mengganti yang sudah terpasang
+      function previewMethod(p, text, only, replaced) {
         var m = p.method, menu = startPreview('Periksa metode');
         $('backBtn').href = '?metode=1';
         menu.appendChild(noteCard(m.name, [
           m.id + ' · versi ' + m.version, 'Penulis: ' + (m.author || 'tidak disebut'), 'Sumber: ' + (m.reference || 'tidak disebut')
         ]));
+        if (replaced) menu.appendChild(noteCard('Mengganti yang sudah ada', [replaced]));
         function names(vars) { return vars.map(function (v) { return v.label + (v.unit ? ' (' + v.unit + ')' : ''); }); }
         menu.appendChild(noteCard('Dibaca setiap mengukur', names(m.variables.dynamic)));
         if (m.variables.static.length) menu.appendChild(noteCard('Tetap per lokasi', names(m.variables.static)));
@@ -601,7 +643,7 @@
         });
         menu.appendChild(el('div', 'notif warn', 'Yang diperiksa hanya cara tulis dan contoh di dalam berkas. Pastikan sendiri rumusnya benar dan cocok untuk bangunannya.'));
         menu.appendChild(button('action', 'Simpan', function () {
-          KDStore.saveMethod({ id: m.id, ver: m.version, text: text }).then(function () { location.replace('?metode=1'); }, importFailed);
+          KDStore.saveMethod({ id: m.id, ver: m.version, text: text }, only).then(function () { location.replace('?metode=1'); }, importFailed);
         }));
         menu.appendChild(button('action secondary', 'Batal', function () { location.reload(); }));
       }
@@ -903,10 +945,16 @@
       }
 
       // ----- catatan pengukuran, terbaru di atas
+      // { id: versi terbaru, 'id@versi': versi itu }
       function loadMethods(index) {
         return Promise.all(index.methods.map(loadMethod)).then(function (list) {
           var o = Object.create(null);
-          list.forEach(function (m) { o[m.id] = m; });
+          list.forEach(function (m) { o[m.id] = o[m.id + '@' + m.version] = m; });
+          // versi lama, dan metode yang sudah dihapus dari pilihan: untuk catatan lama
+          index.own.forEach(function (r) {
+            o[r.id + '@' + r.ver] = r.method;
+            if (!o[r.id]) o[r.id] = r.method;
+          });
           return o;
         });
       }
@@ -1036,7 +1084,7 @@
           }
 
           function showRecord(r) {
-            var dialog = $('menuDialog'), box = $('menuBody'), method = methods[r.m];
+            var dialog = $('menuDialog'), box = $('menuBody'), method = methods[r.m + '@' + r.ver] || methods[r.m];
             $('menuTitle').textContent = r.loc || 'Tanpa lokasi';
             box.textContent = '';
             function line(name, value) {
@@ -1168,8 +1216,8 @@
         return Promise.all([loadMethods(index), KDStore.measurements(), KDStore.locations()]).then(function (d) {
           var r = d[1].filter(function (x) { return x.id === params.get('record'); })[0];
           var loc = r && d[2][r.loc]; // kosong untuk hitung cepat atau lokasi yang sudah dihapus
-          var method = r && d[0][r.m];
-          if (!method || method.version !== r.ver) throw new Error('Catatan tidak ditemukan atau tidak bisa diubah.');
+          var method = r && d[0][r.m + '@' + r.ver];
+          if (!method) throw new Error('Catatan tidak ditemukan atau tidak bisa diubah.');
           var from = params.get('from') || '';
           var back = './index.html' + (/^\?(log=1|m=)/.test(from) ? from : '?log=1'); // riwayat atau layar ukur
 
@@ -2008,9 +2056,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.38',
+        version: 'v3.39',
         notes: [
-          'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana',
+          'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama',
           'Layar ukur menampilkan pengukuran terakhir, dengan tombol Pakai angka terakhir (dalam jeda waktu ukur) dan Koreksi catatan terakhir',
           'Pembaruan aplikasi selalu mengambil berkas terbaru',
           'Pintu sorong: peringatan bila bukaan lebih dari 0,83 × tinggi air hulu (dasar: Alminagorta & Merkley 2009). Debitnya tetap dihitung, tetapi hanya perkiraan',
