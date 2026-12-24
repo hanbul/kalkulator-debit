@@ -134,6 +134,8 @@
     .compact .result-unit { font-size: 16px; padding-top: 10px; }
     .compact .form { padding-top: 8px; gap: 8px; }
     .compact .notif { min-height: 36px; max-height: 62px; padding-top: 4px; padding-bottom: 4px; }
+    .actions.stepping { grid-template-columns: 56px 56px 1fr; }
+    .stepping .secondary { display: flex; align-items: center; justify-content: center; padding: 0; }
     .compact .actions { padding-top: 6px; padding-bottom: 6px; }
     .compact .action { min-height: 48px; }
 
@@ -269,6 +271,7 @@
     <div id="notif" class="notif" role="status" aria-live="polite" hidden></div>
     <div class="actions" id="actions" hidden>
       <button id="secondaryBtn" class="action secondary" type="button"></button>
+      <button id="prevBtn" class="action secondary" type="button" aria-label="Titik sebelumnya" hidden></button>
       <button id="primaryBtn" class="action" type="button"></button>
     </div>
 
@@ -519,6 +522,8 @@
         'ambang-lebar': 'M3 20h18M7 20v-7h10v7M3 8c3 0 4 .5 6 .5s5 .5 7 2 3 4.5 5 4.5',
         'debit-umum': 'M4 4v16h16M6 18c5-1 9-5 12-12',
         'current-meter': 'M4 3v18M4 12h6M10 12a5 3 0 0 1 10 0 5 3 0 0 1-10 0zM15 9V4M15 15v5',
+        daftar: 'M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10',
+        sebelumnya: 'M15 5l-7 7 7 7',
         pelampung: 'M8 10a4 4 0 0 1 8 0M6 10h12M3 15c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0M12 6V3',
         'tabel-hq': 'M4 5h16v14H4zM4 10h16M4 14.5h16M12 5v14',
         'tabel-h1-h2': 'M4 5h16v14H4zM4 10h16M4 14.5h16M9 5v14M14.5 5v14'
@@ -1776,7 +1781,21 @@
         ed.tidy = function () { ed.state.pts = ed.state.pts.filter(function (p) { return !isBlank(p); }); };
         ed.remove = function (p) { ed.state.pts = ed.state.pts.filter(function (q) { return q !== p; }); };
         ed.isFixed = function (p) { return isEdge(p) || p === ed.state.meter; };
-        ed.isLast = function (p) { var o = ed.order(); return p === ed.state.meter || p === o[o.length - 1]; };
+        // tetangga menurut jarak: { prev, next }, atau add bila p titik terakhir sebelum tepi akhir. Titik kosong belum punya urutan
+        ed.near = function (p) {
+          var o = ed.order(), last = o.length - 1, i = o.indexOf(p);
+          if (p === ed.state.meter) return {};
+          if (i < 0) return { prev: o[last - 1] };
+          return { prev: o[i - 1], next: i < last - 1 ? o[i + 1] : null, add: i === last - 1 };
+        };
+        function pointTitle(p) {
+          var o = ed.order();
+          if (isEdge(p)) return p === o[0] ? 'Tepi awal' : 'Tepi akhir';
+          if (p.profile) return 'Titik profil';
+          var list = o.filter(function (q) { return !isEdge(q) && !q.profile; });
+          if (list.indexOf(p) < 0) list.push(p);
+          return 'Titik ukur ' + (list.indexOf(p) + 1) + '/' + list.length;
+        }
 
         function keepMeter() { if (keep) storageSet('kd-meter', ed.state.meter); }
         function drawMeter(box, m) {
@@ -1822,7 +1841,8 @@
         ed.drawPoint = function (box, p) {
           if (p === ed.state.meter) return drawMeter(box, p);
           var edge = isEdge(p), measured = !edge && !p.profile;
-          box.appendChild(el('div', 'label', edge ? 'Tepi air' : p.profile ? 'Titik profil' : 'Titik ukur'));
+          var title = box.appendChild(el('div', 'label'));
+          title.id = 'pt-title';
           if (edge) box.appendChild(el('div', 'empty', 'Batas air di pinggir saluran. Kedalaman 0 bila tebingnya miring; bila dindingnya tegak, isi kedalaman air di dinding itu.'));
           if (p.profile) box.appendChild(el('div', 'empty', 'Hanya bentuk dasar saluran, tanpa kecepatan. Dipakai untuk luas di mean-section.'));
           var x = numberInput('pt-x', p.x), d = numberInput('pt-d', p.d), all = [x, d];
@@ -1838,6 +1858,7 @@
           }
           var how, speeds, hints = {};
           function mark() {
+            title.textContent = pointTitle(p);
             all.forEach(function (i) { i.classList.toggle('invalid', readNum(i.value) === null); });
             Object.keys(hints).forEach(function (id) {
               var depth = parseFloat(readNum(p.d));
@@ -1928,7 +1949,7 @@
         };
         ed.tidy = function () {};
         ed.order = function () { return []; };
-        ed.isLast = ed.isFixed = function () { return true; };
+        ed.isFixed = function () { return true; };
 
         // satu baris = satu titik; baris kosong di bawah selalu tersedia. rows: [[teks]], diubah langsung
         function grid(box, id, titles, rows) {
@@ -2083,7 +2104,7 @@
           badAt = undefined;
           saveDraft();
           recalc();
-          if (redraw) drawList(); else if (!view) drawNotes();
+          if (redraw) drawList(); else if (view) buttons(); else drawNotes();
           tell();
         }
 
@@ -2115,8 +2136,16 @@
             .concat(res.level === undefined ? [] : 'Muka air rata-rata = ' + showNum(round(res.level, 3)) + ' m').forEach(function (t) { notes.appendChild(el('div', '', t)); });
         }
         function buttons() {
-          $('secondaryBtn').textContent = view ? 'Daftar titik' : r ? 'Batal' : undo ? 'Urungkan' : 'Reset';
-          $('primaryBtn').textContent = view ? (ed.isLast(view) ? 'Selesai' : 'Titik berikutnya') : r ? 'Simpan' : 'Catat';
+          var near = view ? ed.near(view) : {}, stepping = view && !!(near.prev || near.next || near.add), list = $('secondaryBtn');
+          $('actions').classList.toggle('stepping', stepping);
+          list.textContent = stepping ? '' : view ? 'Daftar titik' : r ? 'Batal' : undo ? 'Urungkan' : 'Reset';
+          if (stepping) {
+            list.appendChild(icon('daftar'));
+            list.setAttribute('aria-label', 'Daftar titik');
+          } else list.removeAttribute('aria-label');
+          $('prevBtn').hidden = !stepping;
+          $('prevBtn').disabled = !near.prev;
+          $('primaryBtn').textContent = near.next ? 'Berikutnya ›' : near.add ? '+ Tambah titik' : view ? 'Selesai' : r ? 'Simpan' : 'Catat';
         }
         function openPoint(p) {
           view = p;
@@ -2181,7 +2210,7 @@
           }).then(function () { busy = false; });
         }
         $('primaryBtn').addEventListener('click', function () {
-          if (view) return ed.isLast(view) ? showList() : openNext();
+          if (view) return goNext();
           if (busy) return;
           if (!res.ok) {
             badAt = res.at === undefined ? -1 : res.at;
@@ -2206,11 +2235,18 @@
             notify('GAGAL dicatat: ' + saveError(e) + '. Unduh data di tab Data, lalu hapus catatan lama.', 'error');
           }).then(function () { busy = false; });
         });
-        function openNext() {
-          var from = view;
-          ed.tidy();
-          openPoint(ed.add(false, from));
+        function goNext() {
+          var near = ed.near(view), from = view;
+          if (!near.next && !near.add) return showList();
+          openPoint(near.next || ed.add(false, from));
         }
+        $('prevBtn').appendChild(icon('sebelumnya'));
+        $('prevBtn').addEventListener('click', function () {
+          var prev = ed.near(view).prev;
+          if (!prev) return;
+          ed.tidy(); // titik baru yang belum diisi dibuang
+          openPoint(prev);
+        });
         function saveRecord(entry) {
           var date = new Date(time.value);
           if (isNaN(date)) return notify('Isi tanggal dan waktu.', 'error');
@@ -2918,8 +2954,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.49',
+        version: 'v3.50',
         notes: [
+          'Current meter: pindah ke titik sebelum dan sesudahnya tanpa kembali ke daftar, dan urutan titik terlihat (misalnya Titik ukur 2/7)',
           'Titik ukur current meter dan pelampung ikut di Excel (lembar Titik ukur) dan di cadangan. Muka air saat mulai dan selesai bisa dicatat',
           'Metode baru Pelampung: isi penampang (1 sampai 3, dirata-rata), panjang lintasan, dan waktu tempuh. Koefisien k bisa diubah',
           'Metode baru Current meter: isi titik ukur satu per satu (jarak, kedalaman, kecepatan), dihitung dengan mid-section (SNI 8066) atau mean-section. Kecepatan diketik dalam m/s, atau dihitung dari putaran dan detik dengan rumus alat. Isian yang belum dicatat tersimpan sebagai draf',
