@@ -61,6 +61,8 @@
     .field:focus { outline: 3px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
     .field.invalid { border-color: #c62828; background: #fdecee; }
     .field.wide { font-size: 18px; }
+    textarea.field { display: block; height: 84px; padding: 8px 10px; line-height: 1.3; font-family: inherit; resize: none; }
+    .memo { white-space: pre-line; overflow-wrap: anywhere; }
     /* Safari iPhone: tanpa ini isian tanggal melebar keluar layar */
     input[type="date"], input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
     input::-webkit-date-and-time-value { text-align: left; }
@@ -92,7 +94,6 @@
     .point.head { min-height: 34px; background: #e3e5f1; font-size: 14px; cursor: default; }
     .point.invalid { background: #fdecee; box-shadow: inset 4px 0 #c62828; }
     .point:not(.head):active { background: #e8eaf6; }
-    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .turns { display: grid; grid-template-columns: minmax(0, 1fr) 88px 88px; gap: 10px; align-items: end; }
     .grid { display: grid; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
     .grid.cols3 { grid-template-columns: 24px 1fr 1fr; }
@@ -216,6 +217,8 @@
     /* pengukuran terakhir di lokasi ini, selama semua bacaan masih kosong */
     .last-row { font-size: 16px; line-height: 1.3; }
     .last-row div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 6px; }
+    .last-row > button { width: 100%; margin-top: 8px; }
+    .last-row .copy-pick { border: 1.5px solid var(--field-line); box-shadow: none; text-align: left; color: var(--text); font-size: 17px; cursor: pointer; }
     .last-row .action { min-height: 48px; font-size: 16px; padding: 4px 8px; line-height: 1.2; }
     .check-row input { width: 24px; height: 24px; flex: 0 0 auto; }
     .home-extra { padding: 0 16px 24px; }
@@ -1296,6 +1299,7 @@
             });
             var noTable = method && method.table && !KDFiles.tableFits(method, tables[r.table]);
             if (method && method.table && !noTable) line('Tabel yang dipakai', KDFiles.tableText(tables[r.table]));
+            if (r.memo) box.appendChild(el('div', 'memo', 'Catatan lapangan: ' + r.memo));
             if (r.note) box.appendChild(el('div', '', r.note));
             r.warn.concat(r.recalc !== undefined ? [KDFiles.recalcText(r)] : []).forEach(function (w) { box.appendChild(el('div', 'warn-text', w)); });
 
@@ -1322,7 +1326,7 @@
       // daftar titik ukur di detail catatan
       function surveyLines(method, s, line) {
         if (!method || !method.survey) return;
-        if (s.wl) line('Muka air mulai; selesai', [s.wl.a, s.wl.z].map(function (v) { return v === undefined ? '–' : showNum(v) + '\u00a0m'; }).join('; '));
+        if (s.wl) line('Muka air acuan mulai; selesai', [s.wl.a, s.wl.z].map(function (v) { return v === undefined ? '–' : showNum(v) + '\u00a0m'; }).join('; '));
         if (method.survey === 'float') {
           line('Koefisien k', showNum(s.k));
           line('Panjang lintasan', showNum(s.len) + '\u00a0m');
@@ -1861,7 +1865,20 @@
           s.pts.concat(s.edges).forEach(function (p) {
             ['x', 'd'].forEach(function (id) { p[id] = showNum(KDFiles.convert(p[id], s.dist || 'm', dist)); });
           });
+          ['a', 'z'].forEach(function (id) { s.wl[id] = showNum(KDFiles.convert(s.wl[id], s.dist || 'm', dist)); });
           s.dist = dist;
+        };
+        // salin titik ukur pengukuran sebelumnya: hanya jaraknya. was = kedalaman dulu (m), hanya petunjuk di isian kedalaman
+        ed.canCopy = function () { return ed.isBlank(); };
+        ed.copy = function (s) {
+          var pts = s.pts.map(function (p, i) {
+            var o = newPoint(!p.v && i > 0 && i < s.pts.length - 1);
+            o.x = showNum(KDFiles.convert(p.x, 'm', ed.state.dist));
+            o.was = p.d;
+            return o;
+          });
+          ed.state.edges = [pts.shift(), pts.pop()];
+          ed.state.pts = pts;
         };
         ed.load = function (s) {
           var pts = s.pts.map(function (p) {
@@ -2041,7 +2058,7 @@
           var n = 0;
           ed.order().forEach(function (p, i) {
             var e = isEdge(p) && edgeOf(p);
-            var speed = e ? (e === 'v' ? p.ev || '…' : e === '0' ? '0' : 'dinding') : p.profile ? 'profil' : showNum(round(speedOf(p), 3));
+            var speed = e ? (e === 'v' ? p.ev || '…' : e === '0' ? '0' : 'dinding') : p.profile ? 'profil' : speedOf(p) >= 0 ? showNum(round(speedOf(p), 3)) : '…';
             var row = line('button', 'point' + (i === at ? ' invalid' : ''), [isEdge(p) ? 'Tepi' : p.profile ? '–' : String(++n), p.x || '…', p.d || '…', speed]);
             row.type = 'button';
             row.addEventListener('click', function () { open(p); });
@@ -2064,7 +2081,9 @@
         ed.near = function (p) {
           var o = ed.order(), last = o.length - 1, i = o.indexOf(p);
           if (i < 0) return { prev: o[last - 1] };
-          return { prev: o[i - 1], next: i < last - 1 ? o[i + 1] : null, add: i === last - 1 };
+          // titik hasil salinan sudah lengkap: setelah titik terakhir lanjut ke tepi akhir
+          var toEdge = i < last - 1 || i === last - 1 && !!ed.state.copied;
+          return { prev: o[i - 1], next: toEdge ? o[i + 1] : null, add: i === last - 1 && !toEdge };
         };
         function pointTitle(p) {
           var o = ed.order();
@@ -2083,7 +2102,7 @@
           if (p.profile) box.appendChild(el('div', 'empty', 'Hanya bentuk dasar saluran, tanpa kecepatan. Dipakai untuk luas di mean-section.'));
           var x = numberInput('pt-x', p.x), d = numberInput('pt-d', p.d), all = [x, d];
           box.appendChild(row({ label: 'Jarak' }, x, 'dari tepi yang sama', ed.state.dist));
-          box.appendChild(row({ label: 'Kedalaman (d)' }, d, '', ed.state.dist));
+          box.appendChild(row({ label: 'Kedalaman (d)' }, d, p.was === undefined ? '' : 'sebelumnya ' + showNum(KDFiles.convert(p.was, 'm', ed.state.dist)) + ' ' + ed.state.dist, ed.state.dist));
           var wall = null, wallPick, wallSpeed;
           if (edge) { // hanya terlihat bila kedalamannya lebih dari 0
             wall = box.appendChild(el('div', 'form'));
@@ -2170,7 +2189,7 @@
             e.preventDefault();
             if (all[i + 1]) all[i + 1].focus(); else e.target.blur();
           });
-          if (!p.x) x.focus();
+          if (!p.x) x.focus(); else if (p.was !== undefined && !p.d) d.focus();
         };
         // keterangan untuk titik yang sedang diisi
         ed.pointNote = function (p) {
@@ -2189,10 +2208,17 @@
         function filled(cells) { return cells.some(function (c) { return c !== ''; }); }
         ed.blank = function () { return { k: ed.state ? ed.state.k : '0,85', len: '', secs: [[]], tracks: [] }; };
         ed.isBlank = function () { return !ed.state.len && !ed.state.tracks.some(filled) && !ed.state.secs.some(function (s) { return s.some(filled); }); };
+        function sections(s) { return s.secs.map(function (pts) { return pts.map(function (p) { return [showNum(p.x), showNum(p.d)]; }); }); }
+        ed.canCopy = function () { return !ed.state.secs.some(function (s) { return s.some(filled); }); };
+        // was: kedalaman dulu menurut jarak, satu per penampang; hanya petunjuk di isian yang kosong
+        ed.copy = function (s) {
+          ed.state.was = sections(s).map(function (rows) { return rows.reduce(function (o, c) { o[c[0]] = c[1]; return o; }, {}); });
+          ed.state.secs = sections(s).map(function (rows) { return rows.map(function (c) { return [c[0], '']; }); });
+        };
         ed.load = function (s) {
           ed.state = {
             k: showNum(s.k), len: showNum(s.len),
-            secs: s.secs.map(function (pts) { return pts.map(function (p) { return [showNum(p.x), showNum(p.d)]; }); }),
+            secs: sections(s),
             tracks: s.tracks.map(function (t) { return [showNum(t.x)].concat(t.t.map(showNum)); })
           };
         };
@@ -2209,7 +2235,7 @@
         ed.isFixed = function () { return true; };
 
         // satu baris = satu titik; baris kosong di bawah selalu tersedia. rows: [[teks]], diubah langsung
-        function grid(box, id, titles, rows) {
+        function grid(box, id, titles, rows, was) {
           var table = box.appendChild(el('div', 'grid cols' + titles.length));
           titles.forEach(function (t, i) { table.appendChild(el('span', i ? 'hint' : '', t)); });
           function add(cells) {
@@ -2219,6 +2245,7 @@
               if (cells[i] === undefined) cells[i] = '';
               var input = table.appendChild(numberInput(id + '-' + n + '-' + (i + 1), cells[i]));
               input.setAttribute('aria-label', titles[0] + ' ' + n + ', ' + t);
+              if (i && was && was[cells[0]] !== undefined) input.placeholder = 'dulu ' + was[cells[0]];
               input.classList.toggle('invalid', readNum(cells[i]) === null);
               input.addEventListener('input', function () {
                 cells[i] = input.value.trim();
@@ -2233,7 +2260,7 @@
           if (!rows.length || filled(rows[rows.length - 1])) more();
         }
         function nextOnEnter(e) {
-          if (e.key !== 'Enter' || !e.target.classList.contains('field')) return;
+          if (e.key !== 'Enter' || !e.target.classList.contains('field') || e.target.tagName === 'TEXTAREA') return;
           e.preventDefault();
           var all = Array.prototype.slice.call(document.querySelectorAll('#form .field')), next = all[all.indexOf(e.target) + 1];
           if (next) next.focus(); else e.target.blur();
@@ -2255,10 +2282,11 @@
           s.secs.forEach(function (rows, i) {
             box.appendChild(el('div', 'section-label', s.secs.length > 1 ? 'Penampang ' + (i + 1) : 'Penampang'));
             if (!i) box.appendChild(el('div', 'empty', 'Dari tepi air ke tepi air, termasuk kedua tepinya. Baris yang dikosongkan diabaikan.'));
-            grid(box, 'sec' + (i + 1), ['No', 'Jarak (m)', 'Dalam (m)'], rows);
+            grid(box, 'sec' + (i + 1), ['No', 'Jarak (m)', 'Dalam (m)'], rows, s.was && s.was[i]);
             if (i) box.appendChild(button('action danger', 'Hapus penampang ' + (i + 1), function () {
               if (rows.some(filled) && !confirm('Hapus isian penampang ' + (i + 1) + '?')) return;
               s.secs.splice(i, 1);
+              if (s.was) s.was.splice(i, 1);
               change(true);
             }));
           });
@@ -2304,12 +2332,26 @@
           if (drop || isBlank()) delete all[draftKey]; else all[draftKey] = { t: Date.now(), state: ed.state };
           if (!storageSet('kd-survey', all)) notify('Draf tidak bisa disimpan: penyimpanan ponsel penuh.', 'error');
         }
-        // muka air di peilschaal, sama untuk semua metode kecepatan–luas; ikut di draf
-        function blank() { return Object.assign(ed.blank(), { wl: { a: '', z: '' } }); }
-        function isBlank() { return ed.isBlank() && !ed.state.wl.a && !ed.state.wl.z; }
+        // muka air acuan, sama untuk semua metode kecepatan–luas; ikut di draf. Satuannya sama dengan jarak dan kedalaman, disimpan dalam m
+        function dist() { return ed.state.dist || 'm'; }
+        function levelText(v) { return showNum(KDFiles.convert(String(v), 'm', dist())) + ' ' + dist(); }
+        function blank() { return Object.assign(ed.blank(), { wl: { a: '', z: '' }, memo: '' }); }
+        function isBlank() { return ed.isBlank() && !ed.state.wl.a && !ed.state.wl.z && !ed.state.memo; }
+        function memoText() { return (ed.state.memo || '').trim(); }
+        function drawMemo(form) {
+          var label = form.appendChild(el('label', '')), input = el('textarea', 'field wide');
+          input.id = 'survey-memo';
+          input.maxLength = 500;
+          input.value = ed.state.memo || '';
+          label.appendChild(el('span', 'label', 'Catatan lapangan (boleh kosong)'));
+          label.appendChild(input);
+          input.addEventListener('input', function () {
+            ed.state.memo = input.value;
+            changed();
+          });
+        }
         function drawLevels(form) {
-          form.appendChild(el('div', 'section-label', 'Muka air di peilschaal (boleh kosong)'));
-          [['a', 'Saat mulai'], ['z', 'Saat selesai']].forEach(function (w) {
+          [['a', 'Muka air acuan saat mulai'], ['z', 'Muka air acuan saat selesai']].forEach(function (w) {
             var input = numberInput('level-' + w[0], ed.state.wl[w[0]]);
             input.classList.toggle('invalid', readNum(input.value) === null);
             input.addEventListener('input', function () {
@@ -2317,8 +2359,12 @@
               input.classList.toggle('invalid', readNum(input.value) === null);
               changed();
             });
-            form.appendChild(row({ label: w[1] }, input, '', 'm'));
+            form.appendChild(row({ label: w[1] }, input, '', dist()));
           });
+        }
+        // wajib saat mencatat; catatan lama yang dulu tanpa muka air tetap bisa dikoreksi
+        function missingLevels() {
+          return ['a', 'z'].filter(function (id) { return !ed.state.wl[id] && (!r || r.survey.wl && r.survey.wl[id] !== undefined); });
         }
         ed.state = blank();
         var draft = !r && (storageGet('kd-survey') || {})[draftKey];
@@ -2326,6 +2372,7 @@
           ed.load(r.survey);
           var levels = r.survey.wl || {};
           ed.state.wl = { a: showNum(levels.a || ''), z: showNum(levels.z || '') };
+          ed.state.memo = r.memo || '';
         } else if (draft) ed.state = draft.state;
         if (!r && ed.apply) {
           var set = locName ? units : storageGet('kd-survey-set') || {};
@@ -2372,7 +2419,7 @@
           survey = ed.survey();
           var wl = ed.state.wl;
           if (wl.a || wl.z) survey.wl = {};
-          ['a', 'z'].forEach(function (id) { if (wl[id]) survey.wl[id] = readNum(wl[id]) || wl[id]; });
+          ['a', 'z'].forEach(function (id) { if (wl[id]) survey.wl[id] = readNum(KDFiles.convert(wl[id], dist(), 'm')) || wl[id]; });
           res = KDFiles.run(method, {}, survey);
           $('resultValue').textContent = res.ok ? showNum(units.q ? round(res.Q, 4) : round(res.litersPerSecond, 2)) : '----';
         }
@@ -2396,19 +2443,47 @@
           var form = $('form'), top = form.scrollTop;
           form.textContent = '';
           if (r) form.appendChild(timeLabel);
-          ed.drawList(form, openPoint, badAt, res);
-          drawLevels(form);
+          if (ed.state.copied) form.appendChild(el('div', 'empty', ed.state.copied)).id = 'copied-note';
           var last = o.previous;
-          if (last && locName && isBlank()) {
+          if (last && locName && ed.canCopy()) {
             var box = form.appendChild(el('div', 'last-row'));
             box.appendChild(el('span', '', 'Terakhir: ' + showQ(last.ls) + ', ' + when(last.t)));
-            if (last.ver === method.version) box.appendChild(el('div')).appendChild(button('action secondary', 'Koreksi catatan terakhir', function () {
+            var choices = box.appendChild(el('div'));
+            choices.appendChild(button('action secondary', 'Salin titik ukur', function () { chooseCopy(box); })).id = 'copy-section';
+            if (last.ver === method.version) choices.appendChild(button('action secondary', 'Koreksi catatan terakhir', function () {
               location.href = '?record=' + encodeURIComponent(last.id) + '&from=' + encodeURIComponent(location.search);
             }));
           }
+          ed.drawList(form, openPoint, badAt, res);
+          drawLevels(form);
+          drawMemo(form);
           notes = form.appendChild(el('div', 'notes'));
           drawNotes();
           form.scrollTop = top;
+        }
+        // daftar pengukuran di lokasi ini, terbaru di atas; bila hanya satu langsung disalin
+        function chooseCopy(box) {
+          KDStore.measurements().then(function (all) {
+            var list = all.filter(function (m) { return m.loc === locName && m.m === method.id && m.survey; }).reverse().slice(0, 20);
+            if (list.length === 1) return copyFrom(list[0]);
+            box.textContent = '';
+            box.appendChild(el('span', '', 'Salin jarak titik ukur dari:'));
+            list.forEach(function (m) {
+              var level = levelOf(m), count = (m.survey.pts || m.survey.secs[0]).filter(function (p) { return p.v || !m.survey.pts; }).length;
+              var b = box.appendChild(button('card copy-pick', dayText(m.t), function () { copyFrom(m); }));
+              b.appendChild(el('small', '', count + (m.survey.pts ? ' titik ukur' : ' titik penampang') + (level ? ', muka air ' + level : '') + ', ' + showQ(m.ls)));
+            });
+            box.appendChild(button('action secondary', 'Batal', drawList)).id = 'copy-cancel';
+          }).catch(function (e) { notify('Pengukuran sebelumnya gagal dibaca: ' + e.message, 'error'); });
+        }
+        function dayText(t) { return new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }); }
+        function levelOf(m) { return m.survey.wl && m.survey.wl.a ? levelText(m.survey.wl.a) : ''; }
+        function copyFrom(m) {
+          if (!ed.canCopy() && !confirm('Ganti titik yang sudah diisi?')) return;
+          ed.copy(m.survey);
+          ed.state.copied = 'Jarak disalin dari pengukuran ' + dayText(m.t) + (levelOf(m) ? ', muka air acuan saat itu ' + levelOf(m) : '') + '. Ukur lagi kedalamannya; angka sebelumnya terlihat di isian kedalaman.';
+          changed(true);
+          $('form').scrollTop = 0;
         }
         var notes;
         function drawNotes() {
@@ -2417,7 +2492,7 @@
           if (!res.ok) return;
           notes.appendChild(el('strong', '', 'Keterangan:'));
           ['Q = ' + showNum(round(res.Q, 4)) + ' m³/s', 'Luas basah = ' + showNum(round(res.area, 3)) + ' m²', 'Kecepatan rata-rata = ' + showNum(round(res.speed, 3)) + ' m/s']
-            .concat(res.level === undefined ? [] : 'Muka air rata-rata = ' + showNum(round(res.level, 3)) + ' m').forEach(function (t) { notes.appendChild(el('div', '', t)); });
+            .concat(res.level === undefined ? [] : 'Muka air acuan rata-rata = ' + levelText(parseFloat(round(res.level, 3)))).forEach(function (t) { notes.appendChild(el('div', '', t)); });
         }
         function buttons() {
           var near = view ? ed.near(view) : {}, stepping = view && !!(near.prev || near.next || near.add), list = $('secondaryBtn');
@@ -2485,6 +2560,7 @@
           if (busy) return;
           busy = true;
           KDStore.removeMeasurement(recorded.id).then(function () {
+            o.previous = recorded.before;
             recorded = null;
             saveDraft();
             siblingStrip(o.locs, points, locName, units);
@@ -2492,6 +2568,17 @@
           }, function () {
             notify('Catatan gagal dibatalkan. Coba lagi.', 'error', 'Batalkan', cancelRecord);
           }).then(function () { busy = false; });
+        }
+        // catatan lapangan diubah setelah dicatat: ditambahkan ke catatan itu, bukan menjadi pengukuran baru
+        function addMemo() {
+          var entry = Object.assign({}, recorded.entry);
+          if (memoText()) entry.memo = memoText(); else delete entry.memo;
+          busy = true;
+          KDStore.updateMeasurement(entry).then(function () {
+            recorded.entry = o.previous = entry;
+            saveDraft(true);
+            notify('Catatan lapangan disimpan di pengukuran yang sudah tercatat.', 'ok', 'Batalkan', cancelRecord);
+          }, function (e) { notify('GAGAL disimpan: ' + saveError(e) + '.', 'error'); }).then(function () { busy = false; });
         }
         $('primaryBtn').addEventListener('click', function () {
           if (view) return goNext();
@@ -2501,17 +2588,26 @@
             drawList();
             return tell();
           }
+          var missing = missingLevels();
+          if (missing.length) {
+            missing.forEach(function (id) { $('level-' + id).classList.add('invalid'); });
+            $('level-' + missing[0]).focus();
+            return notify('Isi muka air acuan ' + missing.map(function (id) { return id === 'a' ? 'saat mulai' : 'saat selesai'; }).join(' dan ') + '.', 'error');
+          }
           var entry = {
             id: r ? r.id : KDStore.newId(), t: new Date().toISOString(), loc: locName || '', m: method.id, ver: method.version,
             in: {}, survey: survey, Q: res.Q, ls: res.litersPerSecond, note: res.flowType, warn: res.warnings, read: 'manual', photo: null
           };
+          if (memoText()) entry.memo = memoText();
           if (r) return saveRecord(entry);
           var sig = JSON.stringify(survey);
+          if (recorded && recorded.sig === sig && (recorded.entry.memo || '') !== memoText()) return addMemo();
           if (recorded && recorded.sig === sig) return notify('Pengukuran ini sudah tercatat.', 'warn', 'Batalkan', cancelRecord);
           if (settings.by) entry.by = settings.by;
           busy = true;
           KDStore.addMeasurement(entry).then(function () {
-            recorded = { sig: sig, id: entry.id };
+            recorded = { sig: sig, id: entry.id, entry: entry, before: o.previous };
+            o.previous = entry; // penampangnya langsung bisa disalin
             saveDraft(true);
             siblingStrip(o.locs, points, locName, units);
             notify('Tercatat' + (locName ? ' di ' + locName : '') + ': ' + showQ(entry.ls), 'ok', 'Batalkan', cancelRecord);
@@ -2537,7 +2633,7 @@
           if (isNaN(date)) return notify('Isi tanggal dan waktu.', 'error');
           entry.t = time.value === startTime ? r.t : date.toISOString();
           // disimpan tanpa perubahan: catatan tetap apa adanya, tanpa tanda "diubah"
-          if (entry.t === r.t && JSON.stringify(survey) === startSurvey) return location.replace(o.back);
+          if (entry.t === r.t && JSON.stringify(survey) === startSurvey && memoText() === (r.memo || '')) return location.replace(o.back);
           entry.read = r.read;
           entry.photo = r.photo;
           entry.edited = new Date().toISOString();
@@ -3250,8 +3346,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.53',
+        version: 'v3.54',
         notes: [
+          'Current meter dan pelampung: catatan lapangan bisa ditulis di bagian bawah, dan ikut di Excel, CSV, serta cadangan. Jarak titik ukur bisa disalin dari pengukuran sebelumnya di lokasi yang sama, dan kedalaman sebelumnya terlihat sebagai petunjuk. Muka air acuan saat mulai dan selesai wajib diisi',
           'Current meter: daftar alat (menu ⋮ di beranda). Nama, jenis, dan kalibrasi alat cukup diisi sekali, lalu alatnya dipilih di lokasi atau di layar ukur. Alat yang menampilkan m/s bisa punya kalibrasi bacaan. Catatan menyimpan salinan kalibrasinya',
           'Current meter: kecepatan di tepi yang berdinding tegak bisa dianggap 0, memakai pendekatan ISO 748 (dinding kasar atau halus), atau diketik. Cara hitung dan satuan jarak diatur di lokasi, atau di menu ⋮ untuk hitung cepat',
           'Current meter: skema penampang dengan debit dan persen tiap pias, juga untuk titik yang rapat. Pias yang memuat lebih dari 1/5 debit berwarna kuning, dan titik ukur bisa ditambah langsung dari sana',

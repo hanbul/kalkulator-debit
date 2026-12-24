@@ -164,13 +164,14 @@
     async function testExport(methods) {
       eq('crc32 nilai baku', F.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
       const text = F.logCsv([rec(), rec({ loc: 'A;"B"', warn: ['x', 'y'], recalc: 5, photo: 'p1' })], methods, {}).split('\r\n');
-      eq('CSV judul', text[0], '\ufeffwaktu;lokasi;sub_lokasi;metode;parameter;Q (l/s);cara_baca;foto;keterangan;pengamat');
-      eq('CSV baris', text[1], '2026-12-22 14:05:33;BMK1;;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;;Bebas;');
+      eq('CSV judul', text[0], '\ufeffwaktu;lokasi;sub_lokasi;metode;parameter;Q (l/s);cara_baca;foto;keterangan;pengamat;catatan');
+      eq('CSV baris', text[1], '2026-12-22 14:05:33;BMK1;;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;;Bebas;;');
       eq('CSV tanda kutip, peringatan, foto', text[2],
-        '2026-12-22 14:05:33;"A;""B""";;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;foto/p1.jpg;Bebas | x | y | Q tidak cocok: hitung ulang 5,00 l/s;');
+        '2026-12-22 14:05:33;"A;""B""";;pintu-sorong@1.0;h1_cm=100|h2_cm=40|a_cm=30|b_cm=150|cc=0.61;1117.89;manual;foto/p1.jpg;Bebas | x | y | Q tidak cocok: hitung ulang 5,00 l/s;;');
       const edited = rec({ edited: new Date(2026, 11, 23, 8, 0, 1).toISOString() });
-      log(F.logCsv([edited], methods, {}).includes(';Bebas | Diubah 2026-12-23 08:00:01;\r\n'), 'CSV: tanda diubah');
-      log(F.logCsv([rec({ by: 'Budi; S' })], methods, {}).endsWith(';Bebas;"Budi; S"\r\n'), 'CSV: nama pengamat');
+      log(F.logCsv([edited], methods, {}).includes(';Bebas | Diubah 2026-12-23 08:00:01;;\r\n'), 'CSV: tanda diubah');
+      log(F.logCsv([rec({ by: 'Budi; S' })], methods, {}).endsWith(';Bebas;"Budi; S";\r\n'), 'CSV: nama pengamat');
+      log(F.logCsv([rec({ memo: 'hujan;\nair "keruh"' })], methods, {}).endsWith(';Bebas;;"hujan;\nair ""keruh"""\r\n'), 'CSV: catatan lapangan');
       eq('CSV lokasi', F.locationsCsv(oldData.locations, methods), '\ufefflokasi;sub_lokasi;metode;parameter\r\nBMK1;;pintu-sorong@1.0;b_cm=150|cc=0.61\r\n');
       const sheet = new TextDecoder().decode(await bytes(F.logXlsx([rec({ loc: 'A & <B>' })], methods, {})));
       const serial = Date.UTC(2026, 11, 22, 14, 5, 33) / 864e5 + 25569;
@@ -568,6 +569,7 @@
       no('kosong', null, 'Isi kedua tepi');
       no('tanpa kecepatan', { way: 'mean', pts: [pt(0, 1), pt(1, 1), pt(2, 1)] }, 'minimal satu titik ukur');
       no('jarak tidak urut', { way: 'mid', pts: [pt(0, 1), pt(2, 1, .4), pt(1.5, 1, .4), pt(3, 1)] }, 'Titik 2: jarak 1,5 m harus lebih besar dari 2 m');
+      no('titik profil tidak bernomor', { way: 'mean', pts: [pt(0, 1), pt(0.5, 1), pt(1, 1, ''), pt(2, 1)] }, 'Titik 1 (1 m): isi kecepatan');
       no('jarak sama', { way: 'mid', pts: [pt(0, 1), pt(1, 1, .4), pt(1, 1)] }, 'Tepi akhir');
       no('kedalaman kosong', { way: 'mid', pts: [pt(0, ''), pt(1, 1, .4), pt(2, 1)] }, 'Tepi awal (0 m): isi kedalaman');
       no('kedalaman nol di titik ukur', { way: 'mid', pts: [pt(0, 0), pt(1, 0, .4), pt(2, 0)] }, 'lebih dari 0');
@@ -696,11 +698,12 @@
       log(!go(s(em, ['80', '40'])).ok && !go(s({ name: 'X', cal: { a: '0', b: '0' } })).ok, 'putaran di alat m/s, dan a = 0, ditolak');
 
       const known = { ...methods, 'current-meter@1.0': M }, survey = s(em), q = go(survey);
-      const r = { id: 't1', t: '2026-12-24T03:00:00.000Z', loc: 'K', m: 'current-meter', ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: [], read: 'manual', photo: null };
+      const r = { id: 't1', t: '2026-12-24T03:00:00.000Z', loc: 'K', m: 'current-meter', ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: [], read: 'manual', photo: null, memo: 'hujan\nair keruh' };
       const data = { locations: { K: { method: 'current-meter', values: {}, tool: 'em' } }, measurements: [r], photos: [], tables: {}, own: [], tools: [em, prop] };
       const pack = async d => new Uint8Array(await (await F.backup(d, known, {})).arrayBuffer());
       const back = await F.readBackup(await pack(data), known, {});
       eq('cadangan: alat, lokasi, dan salinan di catatan utuh', [back.tools, back.locations[0].tool, back.measurements[0].survey, back.different, back.skipped], [[em, prop], 'em', survey, 0, []]);
+      eq('cadangan: catatan lapangan utuh', back.measurements[0].memo, r.memo);
       eq('alat rusak dilewati, lokasi tetap masuk', (b => [b.tools.length, b.skipped.length, b.locations[0].tool])(await F.readBackup(await pack({ ...data, tools: [{ ...em, cal: { a: '0', b: '0' } }, prop] }), known, {})), [1, 1, undefined]);
       await wipe();
       await S.open(DB, {});

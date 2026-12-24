@@ -9,11 +9,12 @@
 //   Tanpa sub, lokasi itu bangunannya sendiri. Catatan hanya menyimpan name.
 //   values = dimensi + koreksi peilschaal (h1_nol, h1_miring, h2_nol, h2_miring; tidak ada = 0)
 //     + batas wajar bacaan (h1_min, h1_max; tidak ada = 0 dan 100)
-// measurements: { id, t, loc, m, ver, in, Q, ls, note, warn, read, photo, recalc?, edited?, by?, table?, survey? }
+// measurements: { id, t, loc, m, ver, in, Q, ls, note, warn, read, photo, recalc?, edited?, by?, memo?, table?, survey? }
 //   t = waktu ISO (UTC); loc = '' untuk hitung cepat; ver = versi metode;
 //   in = bacaan + dimensi menurut nama, dan koreksi peilschaal bila bukan 0; read = cara baca; photo = id foto atau null;
 //   recalc = Q hasil hitung ulang (l/s), hanya bila berbeda saat impor;
 //   edited = waktu terakhir catatan diubah, hanya bila pernah diubah;
+//   memo = catatan lapangan yang diketik petugas, hanya bila diisi (note = keterangan dari hitungan);
 //   by = nama pengamat, hanya bila diisi di Setelan; table = id tabel h–Q yang dipakai saat mencatat;
 //   survey = daftar titik ukur metode kecepatan–luas, bentuknya di files.js; in-nya kosong
 // photos:       { id, type, blob } — disiapkan untuk fase 6

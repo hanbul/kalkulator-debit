@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  var LOG_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'parameter', 'Q (l/s)', 'cara_baca', 'foto', 'keterangan', 'pengamat'];
+  var LOG_HEADER = ['waktu', 'lokasi', 'sub_lokasi', 'metode', 'parameter', 'Q (l/s)', 'cara_baca', 'foto', 'keterangan', 'pengamat', 'catatan'];
   var LOC_HEADER = ['lokasi', 'sub_lokasi', 'metode', 'parameter'];
 
   function utf8(text) { return new TextEncoder().encode(text); }
@@ -58,7 +58,7 @@
   var SURVEY_SET = [
     { id: 'way', label: 'Cara hitung', options: ['Mid-section', 'Mean-section'] },
     { id: 'edge', label: 'Kecepatan di tepi tegak', options: ['Anggap 0', 'Dinding kasar', 'Dinding halus', 'Diketik'] },
-    { id: 'dist', label: 'Jarak & kedalaman', options: ['m', 'cm'] }
+    { id: 'dist', label: 'Jarak, kedalaman & muka air', options: ['m', 'cm'] }
   ];
   function readUnits(u) {
     var o = {};
@@ -311,7 +311,11 @@
 
   function runMeter(s) {
     if (!s || !s.pts || s.pts.length < 3) return refuse('Isi kedua tepi dan minimal satu titik ukur.');
-    var name = edgeName(s.pts.length, 'Titik'), list = readSection(s.pts, name), last = s.pts.length - 1;
+    // nomor titik sama dengan di layar: titik profil tidak bernomor
+    function name(i) {
+      return i === 0 || i === s.pts.length - 1 ? edgeName(s.pts.length, '')(i) : s.pts[i].v ? 'Titik ' + s.pts.slice(1, i + 1).filter(function (p) { return p.v; }).length : 'Titik profil';
+    }
+    var list = readSection(s.pts, name), last = s.pts.length - 1;
     if (list.problem) return refuse(list.problem, list.at);
     var odd = [], deep = [], shallow = [], unused = 0, needMeter = false, tool = toolOf(s);
     if (tool && toolProblem(tool)) return refuse(toolProblem(tool));
@@ -597,7 +601,7 @@
   // locs: daftar lokasi, untuk memisahkan "BMK1 ka" menjadi BMK1 dan ka
   function logRow(r, methods, locs) {
     var sub = subOf(locs, r.loc);
-    return [new Date(r.t), root.KDStore.building(r.loc, sub), sub, r.m + '@' + r.ver, r.survey ? packSurvey(methods[r.m + '@' + r.ver], r.survey) : packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r), r.by || ''];
+    return [new Date(r.t), root.KDStore.building(r.loc, sub), sub, r.m + '@' + r.ver, r.survey ? packSurvey(methods[r.m + '@' + r.ver], r.survey) : packParams(methods[r.m], r.in), r.ls, r.read, photoFile(r.photo), remarks(r), r.by || '', r.memo || ''];
   }
 
   // ----- CSV: pemisah kolom ";", desimal selalu titik, tanpa pemisah ribuan
@@ -784,7 +788,7 @@
   }
   function logXlsx(rows, methods, locs) {
     var points = pointRows(rows, methods, locs);
-    return xlsx([{ name: 'Pengukuran', header: LOG_HEADER, rows: rows.map(function (r) { return logRow(r, methods, locs); }), widths: [20, 20, 12, 20, 50, 12, 11, 14, 60] }]
+    return xlsx([{ name: 'Pengukuran', header: LOG_HEADER, rows: rows.map(function (r) { return logRow(r, methods, locs); }), widths: [20, 20, 12, 20, 50, 12, 11, 14, 60, 20, 40] }]
       .concat(points.length ? { name: 'Titik ukur', header: POINT_HEADER, rows: points, widths: [20, 20, 12, 20, 13, 6, 10, 10, 9, 10, 9, 10, 12, 10, 12], plain: true, filter: true } : []));
   }
 
@@ -1031,6 +1035,7 @@
         };
         if (isTime(r.edited)) row.edited = r.edited;
         if (typeof r.by === 'string' && r.by) row.by = r.by;
+        if (typeof r.memo === 'string' && r.memo) row.memo = r.memo.slice(0, 500);
         if (survey) row.survey = survey;
         var check = recalculate(Object.assign(row, { table: r.table }), known, tables);
         if (tables[r.table]) row.table = tables[r.table].id; else delete row.table;
