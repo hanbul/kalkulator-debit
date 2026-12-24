@@ -216,10 +216,10 @@
   //   pts pertama dan terakhir = tepi air, kecepatannya 0 kecuali ada e = { v } atau { m }, lihat edgeSpeed. x = jarak dari tepi, d = kedalaman.
   //   v = { d2, d6, d8 }: bacaan di 0,2d / 0,6d / 0,8d, masing-masing [kecepatan] atau [putaran, detik]; tanpa v = titik profil.
   //   meter: v = a·n + b untuk n (putaran per detik) sampai to; min = n terkecil yang masih berlaku
-  var MAX_POINTS = 100, WAYS = { mid: 'Mid-section', mean: 'Mean-section' };
+  var MAX_POINTS = 100, MAX_TIMES = 10, WAYS = { mid: 'Mid-section', mean: 'Mean-section' };
   function num(v) { var n = readNum(v); return n ? parseFloat(n) : NaN; }
   function short(n, digits) { return comma(parseFloat(n.toFixed(digits === undefined ? 2 : digits))); }
-  function refuse(message, at) { return { ok: false, invalid: [], message: message, at: at }; } // at: urutan titik yang salah
+  function refuse(message, at) { return { ok: false, invalid: [], message: message, at: at }; } // at: urutan titik yang salah; pelampung: lihat runFloat
 
   function meterProblem(meter) {
     if (!meter || !meter.ranges || !meter.ranges.length) return 'Isi rumus alat dulu.';
@@ -459,26 +459,28 @@
     return out;
   }
   // ----- pelampung: { k, len, secs: [[{ x, d }]], tracks: [{ x, t: [detik] }] }; secs: 1 sampai 3 penampang, titik pertama dan terakhir = tepi air
+  // at saat ditolak: 'len', 'k', 'sec<penampang>-<titik>', atau 'track<lintasan>', dihitung dari 0
   function runFloat(s) {
     if (!s || !s.secs || !s.secs.length) return refuse('Isi penampang: jarak dan kedalaman dari tepi ke tepi.');
     var k = num(s.k), len = num(s.len), secs = [], width = 0;
     for (var i = 0; i < s.secs.length; i++) {
       var title = 'Penampang' + (s.secs.length > 1 ? ' ' + (i + 1) : '');
-      var list = s.secs[i].length < 2 ? { problem: 'isi minimal dua titik, yaitu kedua tepi air.' } : readSection(s.secs[i], function (n) { return 'titik ' + (n + 1); });
-      if (list.problem) return refuse(title + ': ' + list.problem);
+      if (s.secs[i].length < 2) return refuse(title + ': isi minimal dua titik, yaitu kedua tepi air.');
+      var list = readSection(s.secs[i], edgeName(s.secs[i].length, 'Titik'));
+      if (list.problem) return refuse(title + '. ' + list.problem, 'sec' + i + '-' + list.at);
       secs.push(list);
       width = Math.max(width, list[list.length - 1].x - list[0].x);
     }
-    if (!(k > 0)) return refuse('Isi koefisien k, lebih dari 0.');
-    if (!(len > 0)) return refuse('Isi panjang lintasan, lebih dari 0.');
+    if (!(k > 0)) return refuse('Isi koefisien k, lebih dari 0.', 'k');
+    if (!(len > 0)) return refuse('Isi panjang lintasan, lebih dari 0.', 'len');
     if (!s.tracks || !s.tracks.length) return refuse('Isi minimal satu lintasan: jarak dari tepi dan waktu tempuh.');
     var tracks = [], single = [], quick = [];
     for (i = 0; i < s.tracks.length; i++) {
       var x = num(s.tracks[i].x), times = s.tracks[i].t.map(num), name = 'Lintasan ' + (i + 1);
-      if (isNaN(x)) return refuse(name + ': isi jarak dari tepi.');
-      if (i && x <= tracks[i - 1].x) return refuse(name + ': jarak ' + short(x, 3) + ' m harus lebih besar dari ' + short(tracks[i - 1].x, 3) + ' m di lintasan sebelumnya.');
-      if (secs.some(function (list) { return x <= list[0].x || x >= list[list.length - 1].x; })) return refuse(name + ' (' + short(x) + ' m) harus berada di antara kedua tepi air di semua penampang.');
-      if (!times.length || times.some(function (t) { return !(t > 0); })) return refuse(name + ': isi waktu tempuh dalam detik, lebih dari 0.');
+      if (isNaN(x)) return refuse(name + ': isi jarak dari tepi.', 'track' + i);
+      if (i && x <= tracks[i - 1].x) return refuse(name + ': jarak ' + short(x, 3) + ' m harus lebih besar dari ' + short(tracks[i - 1].x, 3) + ' m di lintasan sebelumnya.', 'track' + i);
+      if (secs.some(function (list) { return x <= list[0].x || x >= list[list.length - 1].x; })) return refuse(name + ' (' + short(x) + ' m) harus berada di antara kedua tepi air di semua penampang.', 'track' + i);
+      if (!times.length || times.some(function (t) { return !(t > 0); })) return refuse(name + ': isi waktu tempuh dalam detik, lebih dari 0.', 'track' + i);
       var mean = times.reduce(function (a, b) { return a + b; }, 0) / times.length;
       tracks.push({ x: x, time: mean, surface: len / mean, v: k * len / mean });
       if (times.length < 2) single.push(i + 1);
@@ -512,7 +514,7 @@
     return {
       k: need(s.k), len: need(s.len),
       secs: listOf(s.secs, 3, function (pts) { return listOf(pts, MAX_POINTS, readPoint); }),
-      tracks: listOf(s.tracks, MAX_POINTS, function (t) { return { x: need(t.x), t: listOf(t.t, 3, need) }; })
+      tracks: listOf(s.tracks, MAX_POINTS, function (t) { return { x: need(t.x), t: listOf(t.t, MAX_TIMES, need) }; })
     };
   }
   // run: hasil seperti metode lain, ditambah area, speed, parts, dan list; read: dari cadangan; pack: teks untuk kolom parameter
@@ -1212,7 +1214,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
-    toolTypes: TOOL_TYPES, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
+    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);
