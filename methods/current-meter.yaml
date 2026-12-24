@@ -33,6 +33,11 @@ description: >
   Tiga titik: (v0,2 + 2 × v0,6 + v0,8) ÷ 4.
 
 
+  Kalibrasi alat diisi sekali di Daftar alat. Alat putaran: v = a × n + b, dengan
+  n = putaran per detik. Alat yang menampilkan m/s: v = a × bacaan + b, hanya bila
+  sertifikatnya meminta koreksi.
+
+
   Atur jarak titik supaya tidak ada bagian yang memuat lebih dari 1/5 debit.
 reference: "SNI 8066:2015, Tata cara pengukuran debit aliran sungai dan saluran terbuka menggunakan alat ukur arus dan pelampung (mid-section, letak titik, batas 1/5). Mean-section: USBR, Water Measurement Manual, bab 10 pasal 14, simple average method, https://www.usbr.gov/tsc/techreferences/mands/wmm/chap10_14.html. Kecepatan di dekat dinding: ISO 748:2021, rumus 3 dan 4"
 

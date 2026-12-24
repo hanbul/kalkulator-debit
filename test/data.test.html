@@ -577,7 +577,7 @@
       no('kecepatan di tepi', { way: 'mid', pts: [pt(0, 1, .4), pt(1, 1, .4), pt(2, 0)] }, 'di tepi dianggap 0');
 
       // cadangan
-      const known = { ...methods, 'current-meter@1.0': M }, survey = { way: 'mean', tool: 'OSS-B1', meter: oss, pts: slope.map((p, i) => i === 2 ? { ...p, v: { d2: ['80', '40'], d8: ['60', '40'] } } : p) };
+      const known = { ...methods, 'current-meter@1.0': M }, survey = { way: 'mean', tools: [{ id: 'a1', name: 'OSS-B1', type: 'Baling-baling', date: '2026-01-05', meter: oss }], pts: slope.map((p, i) => i === 2 ? { ...p, v: { d2: ['80', '40'], d8: ['60', '40'] } } : p) };
       const res = go(survey), r = { id: 's1', t: '2026-12-24T03:00:00.000Z', loc: 'K1', m: 'current-meter', ver: '1.0', in: {}, survey, Q: res.Q, ls: res.litersPerSecond, note: res.flowType, warn: res.warnings, read: 'manual', photo: null };
       const data = { locations: { K1: { method: 'current-meter', values: {} } }, measurements: [r], photos: [], tables: {}, own: [] };
       const zip = async d => new Uint8Array(await (await F.backup(d, known, {})).arrayBuffer());
@@ -671,7 +671,7 @@
       log(!go(box('mean', { v: '' })).ok && !go(box('mean', { v: '-1' })).ok && !go(box('mean', { m: '0' })).ok, 'tepi kosong, minus, atau m = 0 ditolak');
       log(go(box('mean', smooth)).flowType.includes('tepi awal dinding m = 10 (ISO 748), tepi akhir 0'), 'keterangan tepi');
 
-      const known = { ...methods, 'current-meter@1.0': M }, units = { way: 'Mean-section', edge: 'Dinding halus', dist: 'cm', speed: 'Putaran' };
+      const known = { ...methods, 'current-meter@1.0': M }, units = { way: 'Mean-section', edge: 'Dinding halus', dist: 'cm' };
       const survey = box('mean', smooth, { v: '0.3' }), q = go(survey);
       const r = { id: 'e1', t: '2026-12-24T03:00:00.000Z', loc: 'K', m: 'current-meter', ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: [], read: 'manual', photo: null };
       const data = { locations: { K: { method: 'current-meter', values: {}, units } }, measurements: [r], photos: [], tables: {}, own: [] };
@@ -680,13 +680,52 @@
       eq('pengaturan yang tidak dikenal dibuang', F.readUnits({ way: 'x', dist: 'cm' }), { dist: 'cm' });
       log(!F.sameLocation(data.locations.K, { method: 'current-meter', values: {} }), 'pengaturan berbeda terlihat saat impor');
     }
+    async function testTools(methods) {
+      const F = KDFiles, S = KDStore, M = methods['current-meter'], go = s => F.run(M, {}, s);
+      const s = (tool, v) => ({ way: 'mean', ...(tool && { tools: [tool] }), pts: [{ x: '0', d: '0.5' }, { x: '0.5', d: '0.5', v: { d6: v || ['0.5'] } }, { x: '1', d: '0.5' }] });
+      const near = (name, got, want) => log(Math.abs(got - want) < 1e-12, name + ' — ' + got);
+      const em = { id: 'em', name: 'EM-1', type: 'Elektromagnetik', cal: { a: '1.02', b: '-0.01' } }, prop = { id: 'pr', name: 'PR-1', meter: { ranges: [{ a: '0.25', b: '0.01' }] } };
+      near('alat m/s tanpa kalibrasi: apa adanya', go(s({ name: 'X' })).Q, 0.125);
+      near('kalibrasi bacaan: 1,02 × 0,5 − 0,01', go(s(em)).Q, 0.25 * 0.5);
+      near('kalibrasi bacaan: 1,02 × 1 − 0,01', go(s(em, ['1'])).Q, 0.25 * 1.01);
+      eq('terbaca 0 tetap 0', go(s({ ...em, cal: { a: '1', b: '0.05' } }, ['0'])).Q, 0);
+      near('alat putaran: 0,25 × 2 + 0,01', go(s(prop, ['80', '40'])).Q, 0.25 * 0.51);
+      near('bentuk sebelum v3.53 tetap terbaca', go({ ...s(null, ['80', '40']), tool: 'PR-1', meter: prop.meter }).Q, 0.25 * 0.51);
+      log(go(s(em)).flowType.includes('alat EM-1'), 'nama alat di keterangan');
+      log(go(s(em, ['0.005'])).message.includes('minus'), 'hasil kalibrasi minus ditolak');
+      log(!go(s(em, ['80', '40'])).ok && !go(s({ name: 'X', cal: { a: '0', b: '0' } })).ok, 'putaran di alat m/s, dan a = 0, ditolak');
+
+      const known = { ...methods, 'current-meter@1.0': M }, survey = s(em), q = go(survey);
+      const r = { id: 't1', t: '2026-12-24T03:00:00.000Z', loc: 'K', m: 'current-meter', ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: [], read: 'manual', photo: null };
+      const data = { locations: { K: { method: 'current-meter', values: {}, tool: 'em' } }, measurements: [r], photos: [], tables: {}, own: [], tools: [em, prop] };
+      const pack = async d => new Uint8Array(await (await F.backup(d, known, {})).arrayBuffer());
+      const back = await F.readBackup(await pack(data), known, {});
+      eq('cadangan: alat, lokasi, dan salinan di catatan utuh', [back.tools, back.locations[0].tool, back.measurements[0].survey, back.different, back.skipped], [[em, prop], 'em', survey, 0, []]);
+      eq('alat rusak dilewati, lokasi tetap masuk', (b => [b.tools.length, b.skipped.length, b.locations[0].tool])(await F.readBackup(await pack({ ...data, tools: [{ ...em, cal: { a: '0', b: '0' } }, prop] }), known, {})), [1, 1, undefined]);
+      await wipe();
+      await S.open(DB, {});
+      await S.saveTool({ ...em, name: 'EM-ponsel' });
+      await S.saveTool({ id: 'lama', name: 'Lama' });
+      await S.importData(back, false);
+      eq('gabung: alat di ponsel tidak ditimpa', (await S.tools()).map(t => t.name), ['EM-ponsel', 'Lama', 'PR-1']);
+      eq('lokasi menyimpan alatnya', (await S.locations()).K.tool, 'em');
+      await S.saveLocation('K2', { method: 'current-meter', values: {}, tool: 'pr' }, 'K');
+      eq('ganti nama lokasi: alat ikut', (await S.locations()).K2.tool, 'pr');
+      await S.importData(back, true);
+      eq('ganti semua: alat lama hilang', (await S.tools()).map(t => t.name), ['EM-1', 'PR-1']);
+      await S.saveTool({ ...em, cal: { a: '2', b: '0' } });
+      eq('alat diubah: catatan tidak berubah', go((await S.measurements())[0].survey).Q, r.Q);
+      await S.removeTool('em');
+      eq('hapus alat', (await S.tools()).map(t => t.id), ['pr']);
+      S.close();
+    }
     async function testPoints(methods) {
       const F = KDFiles, known = { ...methods, 'pelampung@1.0': methods.pelampung, 'current-meter@1.0': methods['current-meter'] };
       const row = (id, m, survey) => { const q = F.run(methods[m], {}, survey); return { id, t: new Date(2026, 11, 24, 9, 0, 0).toISOString(), loc: 'K1', m, ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: q.warnings, read: 'manual', photo: null }; };
       const pts = [{ x: '0', d: '0' }, { x: '1', d: '1', v: { d2: ['80', '40'], d8: ['20', '40'] } }, { x: '1.5', d: '1.2' }, { x: '2', d: '0.5', v: { d6: ['0', '40'] } }, { x: '3', d: '0' }];
-      const meter = { ranges: [{ to: '0.74', a: '0.1322', b: '0.0141' }, { a: '0.1277', b: '0.0175' }] };
-      const mean = row('a', 'current-meter', { way: 'mean', meter, pts, wl: { a: '1.2', z: '1.25' } });
-      const mid = row('b', 'current-meter', { way: 'mid', meter, pts });
+      const tools = [{ name: 'OSS-B1', meter: { ranges: [{ to: '0.74', a: '0.1322', b: '0.0141' }, { a: '0.1277', b: '0.0175' }] } }];
+      const mean = row('a', 'current-meter', { way: 'mean', tools, pts, wl: { a: '1.2', z: '1.25' } });
+      const mid = row('b', 'current-meter', { way: 'mid', tools, pts });
       const float = row('c', 'pelampung', { k: '0.8', len: '20', secs: [[{ x: '0', d: '1' }, { x: '4', d: '1' }], [{ x: '0', d: '0' }, { x: '2', d: '1' }, { x: '4', d: '0' }]], tracks: [{ x: '1', t: ['40', '40'] }, { x: '2', t: ['38', '42'] }, { x: '3', t: ['40', '40'] }] });
       const files = async rows => F.unzip(new Uint8Array(await (await F.backup({ locations: {}, measurements: rows, photos: [], tables: {}, own: [] }, known, { noPhotos: true })).arrayBuffer()));
       const lines = async r => new TextDecoder().decode((await files([r]))['titik-ukur.csv']).trim().split('\r\n').map(l => l.split(';'));
@@ -730,6 +769,7 @@
         await testFloat(methods);
         await testPoints(methods);
         await testEdges(methods);
+        await testTools(methods);
       } catch (e) { log(false, 'berhenti: ' + e.message); }
       await wipe();
       const h = document.createElement('h1');

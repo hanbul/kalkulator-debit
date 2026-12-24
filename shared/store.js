@@ -1,6 +1,7 @@
 // Penyimpanan data di ponsel (IndexedDB): lokasi, pengukuran, foto. Tanpa DOM.
 //
-// locations:    { name, method, values, sub?, units?, sharedH1?, table? }
+// locations:    { name, method, values, sub?, units?, sharedH1?, table?, tool? }
+//   tool = id alat bawaan, hanya untuk current meter
 //   table = id tabel h–Q yang sedang dipakai, hanya untuk metode tabel
 //   sharedH1 = peilschaal hulu dipakai bersama, sama untuk satu bangunan
 //   values selalu cm; units = satuan tampilan yang bukan bawaan, lihat UNITS di files.js
@@ -20,6 +21,7 @@
 //               'settings': setelan aplikasi { gap, by };
 //               'method:<id>@<versi>': metode buatan pengguna { id, ver, text, hidden? },
 //               text = isi berkas YAML apa adanya; hidden = sudah dihapus dari pilihan, disimpan untuk catatan lama;
+//               'alat:<id>': alat ukur arus, bentuknya di files.js. Boleh diubah: catatan menyimpan salinannya sendiri;
 //               'tabel:<id>': tabel h–Q { id, h, h2?, q }, selalu cm dan l/s. Isinya tidak pernah diubah:
 //               tabel yang diganti mendapat id baru dan yang lama tetap ada untuk catatan lama
 (function (root) {
@@ -138,6 +140,7 @@
         if (r.units) o[r.name].units = r.units;
         if (r.sharedH1) o[r.name].sharedH1 = true;
         if (r.table) o[r.name].table = r.table;
+        if (r.tool) o[r.name].tool = r.tool;
       });
       return o;
     });
@@ -186,6 +189,7 @@
         if (from.units && Object.keys(from.units).length) row.units = from.units;
         setShared(row, loc.sharedH1 === undefined ? from.sharedH1 : loc.sharedH1);
         if (from.table) row.table = from.table;
+        if (from.tool) row.tool = from.tool;
         return { from: to, row: row };
       }
       function setShared(row, on) { if (on) row.sharedH1 = true; else delete row.sharedH1; }
@@ -293,6 +297,17 @@
       };
     });
   }
+  // alat ukur arus, menurut nama
+  function tools() {
+    return transact(['meta'], 'readonly', function (tx, set) {
+      tx.objectStore('meta').getAll(toolRange()).onsuccess = function (e) {
+        set(e.target.result.map(function (r) { return r.v; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'id', { numeric: true }); }));
+      };
+    });
+  }
+  function toolRange() { return root.IDBKeyRange.bound('alat:', 'alat:\uffff'); }
+  function saveTool(v) { return write('meta', function (s) { s.put({ k: 'alat:' + v.id, v: v }); }); }
+  function removeTool(id) { return write('meta', function (s) { s.delete('alat:' + id); }); }
   function putTable(tx, table) { tx.objectStore('meta').put({ k: 'tabel:' + table.id, v: table }); }
   function removeMethod(id) { return write('meta', function (s) { s.delete(methodRange(id)); }); }
 
@@ -309,13 +324,18 @@
   }
   function clearMeasurements() { return write('measurements', function (s) { s.clear(); }); }
 
-  // data: { locations: [{name,...}], measurements: [...], photos: [...], own?: [{ id, ver, text, hidden? }], tables?: [{ id, h, h2?, q }] }
+  // data: { locations: [{name,...}], measurements: [...], photos: [...], own?: [{ id, ver, text, hidden? }], tables?: [{ id, h, h2?, q }], tools?: [alat] }
   // replace = true: isi lama diganti seluruhnya; false: hanya menambah yang belum ada
   // metode sendiri yang tidak ada di data tidak pernah dihapus
   function importData(data, replace) {
     return transact(DATA.concat('meta'), 'readwrite', function (tx) {
       var meta = tx.objectStore('meta'), own = data.own || [];
       (data.tables || []).forEach(function (t) { putTable(tx, t); }); // id yang sama selalu berisi sama
+      if (replace) meta.delete(toolRange());
+      (data.tools || []).forEach(function (t) {
+        var key = 'alat:' + t.id;
+        meta.count(key).onsuccess = function (e) { if (!e.target.result) meta.put({ k: key, v: t }); };
+      });
       if (replace) own.forEach(function (v) { meta.delete(methodRange(v.id)); });
       own.forEach(function (v) {
         var key = 'method:' + v.id + '@' + v.ver;
@@ -335,7 +355,7 @@
   root.KDStore = {
     settings: settings, saveSettings: saveSettings, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
-    tables: tables, ownMethods: ownMethods, saveMethod: saveMethod, removeMethod: removeMethod,
+    tools: tools, saveTool: saveTool, removeTool: removeTool, tables: tables, ownMethods: ownMethods, saveMethod: saveMethod, removeMethod: removeMethod,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,
     importData: importData, putLocations: putLocations,
     close: function () { db.close(); }
