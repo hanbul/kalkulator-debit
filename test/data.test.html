@@ -426,6 +426,32 @@
       no('dua arah: satu kolom', ';0;\n20;100\n30;200\n40;300', 'minimal 2 kolom', true);
       eq('satu arah dan dua arah tidak tertukar', [F.run(two, { h1: '15', h2: '0' }, table).ok, F.run(hq, { h1: '30' }, t2).ok], [false, false]);
 
+      // berkas Excel dan CSV
+      const fine = { h: [0.05, 10, 15.25, 20], q: [0, 31.123456, 58.1, 1089.4] };
+      eq('berkas: Excel bolak-balik', await F.readTableFile(await bytes(F.tableXlsx(fine))), fine);
+      eq('berkas: CSV bolak-balik', await F.readTableFile(enc(F.tableCsv(fine))), fine);
+      eq('berkas: judul CSV', F.tableCsv(null), '\ufeffh (cm);Q (l/s)\r\n');
+      await fails('berkas: template kosong ditolak', async () => F.readTableFile(await bytes(F.tableXlsx(null))), 'minimal 3 titik, baru ada 0');
+      const T = 'h (cm);Q (l/s)\r\n';
+      eq('berkas: CSV Excel Indonesia dan Inggris', [await F.readTableFile(enc(T + '10;31,6\r\n15;58,1\r\n20;89,4')), await F.readTableFile(enc('h (cm),Q (l/s)\n10,31.6\n15,58.1\n20,89.4\n'))], [table, table]);
+      await fails('berkas: nomor baris ikut baris kosong', async () => F.readTableFile(enc(T + '10;1\r\n\r\n;\r\n15;0,5\r\n20;3')), 'Baris 5: Q (0,5) lebih kecil');
+      await fails('berkas: judul dalam meter ditolak', async () => F.readTableFile(enc('h (m);Q (l/s)\n1;1\n2;2\n3;3')), 'Judul kolom harus');
+      await fails('berkas: tanpa judul ditolak', async () => F.readTableFile(enc('10;1\n15;2\n20;3')), 'Judul kolom harus');
+      await fails('berkas: .xls lama', async () => F.readTableFile(new Uint8Array([0xD0, 0xCF, 1, 2])), 'Simpan ulang sebagai .xlsx');
+      await fails('berkas: Excel rusak', async () => F.readTableFile((await bytes(F.tableXlsx(fine))).slice(0, 900)), 'tidak bisa dibuka');
+      await fails('berkas: zip lain', async () => F.readTableFile(await bytes(F.zip([{ name: 'a', data: 'x' }]))), 'tidak dikenali');
+      // bentuk yang ditulis Excel sendiri: teks bersama, sel kosong dilewati, rumus, lembar "Tabel" bukan yang pertama
+      const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', M = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+      const office = data => bytes(F.zip([
+        { name: 'xl/workbook.xml', data: '<?xml version="1.0"?><workbook ' + M + ' xmlns:r="' + R + '"><sheets><sheet name="Catatan" sheetId="4" r:id="rId9"/><sheet name="Tabel" sheetId="1" r:id="rId3"/></sheets></workbook>' },
+        { name: 'xl/_rels/workbook.xml.rels', data: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Target="/xl/worksheets/sheet1.xml"/></Relationships>' },
+        { name: 'xl/sharedStrings.xml', data: '<sst ' + M + '><si><t>Q (l/s)</t></si><si><r><t>h </t></r><r><t>(cm)</t></r></si><si><t>89,4</t></si></sst>' },
+        { name: 'xl/worksheets/sheet1.xml', data: '<worksheet ' + M + '><sheetData><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2" t="s"><v>0</v></c></row>' + data + '</sheetData></worksheet>' }
+      ]));
+      eq('berkas: gaya Excel', await F.readTableFile(await office('<row r="3"><c r="A3"><v>10</v></c><c r="B3" s="1"><v>31.600000000000001</v></c></row><row r="4"><c r="A4"><v>15</v></c><c r="B4"><f>B3*2</f><v>5.8099999999999994E1</v></c></row><row r="5" spans="1:2"/><row r="7"><c r="A7"><v>20</v></c><c r="B7" t="s"><v>2</v></c><c r="D7" t="str"><v>catatan</v></c></row>')), table);
+      await fails('berkas: Excel, sel kosong disebut barisnya', async () => F.readTableFile(await office('<row r="3"><c r="A3"><v>10</v></c><c r="B3"><v>1</v></c></row><row r="6"><c r="B6"><v>2</v></c></row>')), 'Baris 6: h kosong');
+      await fails('berkas: Excel, rumus gagal', async () => F.readTableFile(await office('<row r="3"><c r="A3"><v>10</v></c><c r="B3" t="e"><v>#DIV/0!</v></c></row>')), 'Baris 3: Q "#DIV/0!" bukan angka');
+
       // simpan, ganti tabel, cadangan, pulih
       await wipe();
       await S.open(DB, {});

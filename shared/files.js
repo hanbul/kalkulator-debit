@@ -365,7 +365,7 @@
     return new Blob(parts.concat(central, [end.buffer]), { type: type || 'application/zip' });
   }
 
-  // ----- Excel: satu lembar, angka dan tanggal asli
+  // ----- Excel: angka dan tanggal asli
   function xml(v) {
     return String(v).replace(/[^\t\n\r\u0020-\ufffd]/g, '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -374,40 +374,44 @@
   function excelDate(d) {
     return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) / 86400000 + 25569;
   }
-  function xlsx(sheetName, header, rows, widths) {
+  function colName(i) { return (i > 25 ? colName(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26); }
+  // sheets: [{ name, header, rows, widths, plain }]; plain: angka tampil lengkap (bukan dua desimal), tanpa tombol saringan
+  function xlsx(sheets) {
     var NS = 'http://schemas.openxmlformats.org/', HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
     function text(ref, v, style) {
       return '<c r="' + ref + '" t="inlineStr"' + (style ? ' s="' + style + '"' : '') + '><is><t xml:space="preserve">' + xml(v) + '</t></is></c>';
     }
-    function cell(v, ref) {
+    function cell(v, ref, plain) {
       if (v instanceof Date) return '<c r="' + ref + '" s="2"><v>' + excelDate(v) + '</v></c>';
-      if (typeof v === 'number') return Number.isFinite(v) ? '<c r="' + ref + '" s="3"><v>' + v + '</v></c>' : '';
+      if (typeof v === 'number') return Number.isFinite(v) ? '<c r="' + ref + '"' + (plain ? '' : ' s="3"') + '><v>' + v + '</v></c>' : '';
       return v === '' || v === null || v === undefined ? '' : text(ref, v);
     }
-    function col(i) { return String.fromCharCode(65 + i); } // cukup sampai kolom Z
-    var lines = ['<row r="1">' + header.map(function (h, i) { return text(col(i) + 1, h, 1); }).join('') + '</row>'];
-    rows.forEach(function (r, y) {
-      lines.push('<row r="' + (y + 2) + '">' + r.map(function (v, i) { return cell(v, col(i) + (y + 2)); }).join('') + '</row>');
-    });
-    var sheet = HEAD + '<worksheet xmlns="' + NS + 'spreadsheetml/2006/main">' +
-      '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
-      '<cols>' + widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
-      '<sheetData>' + lines.join('') + '</sheetData>' +
-      '<autoFilter ref="A1:' + col(header.length - 1) + (rows.length + 1) + '"/></worksheet>';
+    function sheetXml(s) {
+      var lines = ['<row r="1">' + s.header.map(function (h, i) { return typeof h === 'number' ? cell(h, colName(i) + 1, true) : text(colName(i) + 1, h, 1); }).join('') + '</row>'];
+      s.rows.forEach(function (r, y) {
+        lines.push('<row r="' + (y + 2) + '">' + r.map(function (v, i) { return cell(v, colName(i) + (y + 2), s.plain); }).join('') + '</row>');
+      });
+      return HEAD + '<worksheet xmlns="' + NS + 'spreadsheetml/2006/main">' +
+        '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+        '<cols>' + s.widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
+        '<sheetData>' + lines.join('') + '</sheetData>' +
+        (s.plain ? '' : '<autoFilter ref="A1:' + colName(s.header.length - 1) + (s.rows.length + 1) + '"/>') + '</worksheet>';
+    }
+    function each(make) { return sheets.map(function (s, i) { return make(i + 1, s); }).join(''); }
     var REL = NS + 'officeDocument/2006/relationships', PKG = NS + 'package/2006/', CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
     return zip([
       { name: '[Content_Types].xml', data: HEAD + '<Types xmlns="' + PKG + 'content-types">' +
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="' + CT + 'sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="' + CT + 'worksheet+xml"/>' +
+        each(function (n) { return '<Override PartName="/xl/worksheets/sheet' + n + '.xml" ContentType="' + CT + 'worksheet+xml"/>'; }) +
         '<Override PartName="/xl/styles.xml" ContentType="' + CT + 'styles+xml"/></Types>' },
       { name: '_rels/.rels', data: HEAD + '<Relationships xmlns="' + PKG + 'relationships">' +
         '<Relationship Id="rId1" Type="' + REL + '/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
       { name: 'xl/workbook.xml', data: HEAD + '<workbook xmlns="' + NS + 'spreadsheetml/2006/main" xmlns:r="' + REL + '">' +
-        '<sheets><sheet name="' + xml(sheetName) + '" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+        '<sheets>' + each(function (n, s) { return '<sheet name="' + xml(s.name) + '" sheetId="' + n + '" r:id="rId' + n + '"/>'; }) + '</sheets></workbook>' },
       { name: 'xl/_rels/workbook.xml.rels', data: HEAD + '<Relationships xmlns="' + PKG + 'relationships">' +
-        '<Relationship Id="rId1" Type="' + REL + '/worksheet" Target="worksheets/sheet1.xml"/>' +
-        '<Relationship Id="rId2" Type="' + REL + '/styles" Target="styles.xml"/></Relationships>' },
+        each(function (n) { return '<Relationship Id="rId' + n + '" Type="' + REL + '/worksheet" Target="worksheets/sheet' + n + '.xml"/>'; }) +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + REL + '/styles" Target="styles.xml"/></Relationships>' },
       // gaya: 0 biasa, 1 judul tebal, 2 tanggal + jam, 3 angka dua desimal
       { name: 'xl/styles.xml', data: HEAD + '<styleSheet xmlns="' + NS + 'spreadsheetml/2006/main">' +
         '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd\\ hh:mm:ss"/></numFmts>' +
@@ -418,12 +422,32 @@
         '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
         '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
         '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
-        '<xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>' },
-      { name: 'xl/worksheets/sheet1.xml', data: sheet }
-    ], CT + 'sheet');
+        '<xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>' }
+    ].concat(sheets.map(function (s, i) { return { name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXml(s) }; })), CT + 'sheet');
   }
   function logXlsx(rows, methods, locs) {
-    return xlsx('Pengukuran', LOG_HEADER, rows.map(function (r) { return logRow(r, methods, locs); }), [20, 20, 12, 20, 50, 12, 11, 14, 60]);
+    return xlsx([{ name: 'Pengukuran', header: LOG_HEADER, rows: rows.map(function (r) { return logRow(r, methods, locs); }), widths: [20, 20, 12, 20, 50, 12, 11, 14, 60] }]);
+  }
+
+  // ----- berkas satu tabel h–Q, selalu cm dan l/s; table kosong = template
+  var TABLE_HEADER = ['h (cm)', 'Q (l/s)'];
+  function tableSheet(table) { // baris pertama = judul
+    return table ? { header: TABLE_HEADER, rows: tableRows(table) } : { header: TABLE_HEADER, rows: [] };
+  }
+  function tableCsv(table) {
+    var s = tableSheet(table);
+    return csv(s.header, s.rows.map(function (r) { return r.map(String); })); // teks: semua angka di belakang koma ikut
+  }
+  // lembar kedua hanya contoh, tidak pernah dibaca
+  function tableXlsx(table) {
+    var s = tableSheet(table), example = tableSheet({ h: [10, 15, 20, 25], q: [31.6, 58.1, 89.4, 125] });
+    return xlsx([
+      { name: 'Tabel', header: s.header, rows: s.rows, widths: [14, 14], plain: true },
+      { name: 'Contoh', header: example.header.concat('Keterangan'), widths: [14, 14, 90], plain: true, rows: example.rows.map(function (r, i) {
+        return r.concat(['Angka ini hanya contoh. Isi tabel Anda di lembar "Tabel", mulai baris 2.', 'h dari kecil ke besar, dalam cm. Q dalam l/s. Judul kolom jangan diubah.',
+          'Jarak h paling jauh 5 cm, lebih rapat di dekat 0: di antara dua titik dipakai garis lurus.', 'Minimal 3 titik. Lembar "Contoh" tidak dibaca aplikasi.'][i]);
+      }) }
+    ]);
   }
 
   // ----- cadangan lengkap: data.json (untuk dipulihkan) + CSV (untuk dibaca)
@@ -640,11 +664,74 @@
     });
   }
 
-  // CSV -> baris sel; pemisah ";" atau "," (Excel berbahasa Inggris) dikenali dari judul
+  // isi berkas teks, juga yang disimpan ulang oleh Excel lama
+  function decodeText(bytes) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch (e) { return new TextDecoder('windows-1252').decode(bytes); }
+  }
+
+  // .xlsx -> [{ n: nomor baris, cells: [teks] }] dari lembar "Tabel", atau lembar pertama bila tidak ada
+  function readSheet(files) {
+    function doc(name) {
+      var d = files[name] && new DOMParser().parseFromString(new TextDecoder().decode(files[name]), 'application/xml');
+      return d && !d.getElementsByTagName('parsererror').length ? d : null;
+    }
+    function all(node, tag) { return node ? Array.prototype.slice.call(node.getElementsByTagNameNS('*', tag)) : []; }
+    function textOf(node) { // tanpa tulisan bantu baca (rPh)
+      return all(node, 't').filter(function (t) { return t.parentNode.localName !== 'rPh'; }).map(function (t) { return t.textContent; }).join('');
+    }
+    var sheets = all(doc('xl/workbook.xml'), 'sheet');
+    var chosen = sheets.filter(function (s) { return s.getAttribute('name').trim().toLowerCase() === 'tabel'; })[0] || sheets[0];
+    var id = chosen && Array.prototype.filter.call(chosen.attributes, function (a) { return a.localName === 'id' && a.name !== 'id'; })[0];
+    var rel = all(doc('xl/_rels/workbook.xml.rels'), 'Relationship').filter(function (r) { return id && r.getAttribute('Id') === id.value; })[0];
+    var target = rel && rel.getAttribute('Target');
+    var sheet = target && doc(target[0] === '/' ? target.slice(1) : 'xl/' + target);
+    if (!sheet) throw new Error('Isi berkas Excel ini tidak dikenali.');
+    var shared = all(doc('xl/sharedStrings.xml'), 'si').map(textOf), last = 0;
+    return all(sheet, 'row').map(function (r) {
+      last = parseInt(r.getAttribute('r'), 10) || last + 1;
+      var row = { n: last, cells: [] };
+      all(r, 'c').forEach(function (c) {
+        var ref = /^[A-Z]+/.exec(c.getAttribute('r') || ''), at = row.cells.length, kind = c.getAttribute('t') || 'n', v = all(c, 'v')[0];
+        if (ref) at = ref[0].split('').reduce(function (n, ch) { return n * 26 + ch.charCodeAt(0) - 64; }, 0) - 1;
+        if (at > MAX_COLS) at = MAX_COLS + 1; // kolom yang terlalu jauh ditolak oleh readTable
+        while (row.cells.length < at) row.cells.push('');
+        var text = kind === 'inlineStr' ? textOf(c) : v ? v.textContent : '';
+        if (kind === 's') text = shared[parseInt(text, 10)] || '';
+        // angka komputer: 31.600000000000001 -> 31.6, sisa hitungan rumus yang sangat kecil -> 0
+        if (kind === 'n' && text !== '') text = Math.abs(parseFloat(text)) < 1e-6 ? '0' : String(parseFloat(text));
+        row.cells[at] = text;
+      });
+      return row;
+    });
+  }
+
+  // berkas .xlsx atau .csv -> Promise tabel yang sudah diperiksa; gagal dengan pesan yang menyebut baris di berkas
+  function readTableFile(bytes) {
+    var rows;
+    if (bytes[0] === 0xD0 && bytes[1] === 0xCF) return Promise.reject(new Error('Berkas .xls lama atau berkata sandi tidak bisa dibaca. Simpan ulang sebagai .xlsx tanpa kata sandi.'));
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+      rows = unzip(bytes).catch(function () {
+        throw new Error('Berkas Excel tidak bisa dibuka: rusak, atau browser ponsel ini terlalu lama. Coba simpan sebagai CSV.');
+      }).then(readSheet);
+    } else rows = Promise.resolve(parseCsv(decodeText(bytes)).map(function (cells) { return { n: cells.n, cells: cells }; }));
+    return rows.then(function (list) {
+      list = list.filter(function (r) { return r.cells.some(function (c) { return String(c).trim() !== ''; }); });
+      var head = (list.shift() || { cells: [] }).cells.map(function (c) { return c.trim().replace(/\s+/g, ' ').toLowerCase(); });
+      if (TABLE_HEADER.some(function (h, i) { return head[i] !== h.toLowerCase(); })) {
+        throw new Error('Judul kolom harus "' + TABLE_HEADER.join('" dan "') + '" di baris paling atas. Pakai templatenya supaya satuannya tidak tertukar.');
+      }
+      var res = readTable(list, false);
+      if (res.problem) throw new Error(res.problem);
+      return res.table;
+    });
+  }
+
+  // CSV -> baris sel (dengan .n = nomor baris di berkas); pemisah ";" atau "," (Excel berbahasa Inggris) dikenali dari judul
   function parseCsv(text) {
     text = text.replace(/^\ufeff/, '');
     var sep = /^[^\r\n;]*,/.test(text) ? ',' : ';';
-    var rows = [], cells = [], cell = '', quoted = false;
+    var rows = [], cells = [], cell = '', quoted = false, line = 0;
     for (var i = 0; i <= text.length; i++) {
       var ch = text[i];
       if (quoted && ch !== undefined) {
@@ -655,6 +742,7 @@
       else if (ch === sep) { cells.push(cell); cell = ''; }
       else if (ch === '\n' || ch === undefined) {
         cells.push(cell.replace(/\r$/, ''));
+        cells.n = ++line;
         if (cells.some(function (s) { return s.trim() !== ''; })) rows.push(cells);
         cells = [];
         cell = '';
@@ -666,10 +754,7 @@
   // CSV lokasi -> [{ name, method, values }] atau [{ name, error }] per baris
   // locs: lokasi di ponsel; berkas lama tanpa kolom sub_lokasi mempertahankan kode yang sudah ada
   function readLocations(bytes, methods, locs) {
-    var text;
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-    catch (e) { text = new TextDecoder('windows-1252').decode(bytes); } // disimpan ulang oleh Excel lama
-    var rows = parseCsv(text), seen = Object.create(null);
+    var rows = parseCsv(decodeText(bytes)), seen = Object.create(null);
     var head = (rows.shift() || []).map(function (h) { return h.trim().toLowerCase(); });
     var hasSub = head[1] === 'sub_lokasi';
     if (!hasSub) head.splice(1, 0, 'sub_lokasi');
@@ -723,7 +808,7 @@
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
     units: UNITS, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };

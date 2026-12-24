@@ -72,6 +72,8 @@
     /* isian tabel h–Q */
     .table-row { display: grid; grid-template-columns: 24px 1fr 1fr; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 15px; color: var(--muted); }
     .table-row span { overflow-wrap: anywhere; }
+    .table-files { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .table-files .action:first-of-type { grid-column: 1 / -1; }
     .notes { border-top: 1px solid var(--line); padding: 12px 0 4px; font-size: 14px; line-height: 1.4; color: #222; }
     .notes strong { display: block; margin-bottom: 4px; }
     .status { margin-top: 6px; color: var(--muted); }
@@ -1872,9 +1874,31 @@
       }
 
       // ----- isian tabel h–Q: satu baris = satu titik, baris kosong diabaikan
-      // units: { level, q }, objek yang sama dengan pilihan satuan di layar lokasi
-      function tableEditor(units) {
-        var node = el('div'), head = node.appendChild(el('div', 'table-row')), list = node.appendChild(el('div')), rows = [];
+      // units: { level, q }, objek yang sama dengan pilihan satuan di layar lokasi; nameOf: nama lokasi untuk nama berkas
+      function tableEditor(units, nameOf) {
+        var node = el('div'), files = node.appendChild(el('div', 'table-files'));
+        var picker = files.appendChild(el('input')); // tanpa accept: sebagian Android tidak mengenal .csv
+        picker.type = 'file';
+        picker.hidden = true;
+        files.appendChild(button('action secondary', 'Isi dari berkas Excel atau CSV', function () { picker.click(); }));
+        files.appendChild(button('action secondary', 'Unduh Excel', function () { save('xlsx', KDFiles.tableXlsx); }));
+        files.appendChild(button('action secondary', 'Unduh CSV', function () { save('csv', KDFiles.tableCsv); }));
+        // tabel kosong: yang diunduh template kosong
+        function save(type, make) {
+          var res = texts().length ? read() : {};
+          if (res.problem) return notify('Belum bisa diunduh. ' + res.problem, 'error');
+          download(make(res.table), 'tabel-' + (nameOf().replace(/[^\w-]+/g, '-') || 'template') + '.' + type);
+        }
+        picker.addEventListener('change', function () {
+          var file = picker.files[0];
+          if (!file) return;
+          new Response(file).arrayBuffer().then(function (b) { return KDFiles.readTableFile(new Uint8Array(b)); }).then(function (table) {
+            set(table);
+            changed();
+            notify('Terisi dari ' + file.name + '. Belum disimpan: periksa isinya, lalu tekan Simpan.', 'ok');
+          }).catch(function (e) { notify('Berkas ditolak. ' + e.message + ' Isian tabel tidak berubah.', 'error'); }).then(function () { picker.value = ''; });
+        });
+        var head = node.appendChild(el('div', 'table-row')), list = node.appendChild(el('div')), rows = [];
         node.appendChild(button('action secondary', 'Urutkan menurut h', function () {
           function number(r) { var n = readNum(r[0].value); return n ? parseFloat(n) : Infinity; }
           var filled = texts().sort(function (a, b) { return number(a) - number(b); }).map(function (r) { return [r[0].value, r[1].value]; });
@@ -2082,8 +2106,8 @@
             var start = existing ? existing.values || {} : (from === id ? storageGet('kd-static-' + id) || {} : {});
             dimHead.textContent = m.table ? 'Tabel h–Q' : 'Dimensi';
             if (m.table) {
-              fields.appendChild(el('div', 'empty', 'Satu baris satu titik, h dari kecil ke besar. Dua kolom dari Excel bisa ditempel di baris pertama. Jarak h paling jauh 5 cm, lebih rapat di dekat 0, karena di antara titik dipakai garis lurus.'));
-              editor = tableEditor(units);
+              fields.appendChild(el('div', 'empty', 'Satu baris satu titik, h dari kecil ke besar. Bisa juga diisi dari berkas: unduh Excel-nya sebagai template (isinya selalu cm dan l/s), atau tempel dua kolom di baris pertama. Jarak h paling jauh 5 cm, lebih rapat di dekat 0, karena di antara titik dipakai garis lurus.'));
+              editor = tableEditor(units, function () { return existing ? editName : nameInput.value.trim(); });
               if (oldTable) editor.set(oldTable);
               fields.appendChild(editor.node);
             }
@@ -2209,9 +2233,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.42',
+        version: 'v3.43',
         notes: [
-          'Metode baru Tabel h–Q: simpan tabel tinggi air dan debit di lokasi (diketik atau ditempel dari Excel), lalu cukup isi bacaan h. Di luar tabel debit tidak dihitung. Bila tabel diganti, catatan lama tetap memakai tabel lamanya',
+          'Metode baru Tabel h–Q: simpan tabel tinggi air dan debit di lokasi (diketik, ditempel, atau dari berkas Excel/CSV; templatenya bisa diunduh), lalu cukup isi bacaan h. Di luar tabel debit tidak dihitung. Bila tabel diganti, catatan lama tetap memakai tabel lamanya',
           'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama, dan metode sendiri ikut di cadangan',
           'Layar ukur menampilkan pengukuran terakhir, dengan tombol Pakai angka terakhir (dalam jeda waktu ukur) dan Koreksi catatan terakhir',
           'Pembaruan aplikasi selalu mengambil berkas terbaru',
