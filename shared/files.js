@@ -237,6 +237,7 @@
   // kecepatan rata-rata satu titik ukur (SNI 8066:2015 rumus 5, 6, 7)
   function verticalSpeed(v, meter, odd) {
     function at(id) { return pointSpeed(v[id], meter, odd); }
+    odd = odd || [];
     var ids = Object.keys(v).sort().join();
     return ids === 'd6' ? at('d6') : ids === 'd2,d8' ? (at('d2') + at('d8')) / 2 : ids === 'd2,d6,d8' ? ((at('d2') + at('d8')) / 2 + at('d6')) / 2 : NaN;
   }
@@ -962,7 +963,7 @@
       (cells[2] || '').split('|').forEach(function (part) {
         var eq = part.indexOf('='), key = part.slice(0, eq).trim(), v = vars[key];
         var value = readNum(part.slice(eq + 1));
-        if (error) return;
+        if (error || (m.survey && !part.trim())) return; // tanpa dimensi: kolomnya kosong
         if (eq < 0 || !Object.prototype.hasOwnProperty.call(vars, key)) error = 'parameter "' + part.trim() + '" tidak dikenal';
         else if (values[v.id] !== undefined) error = key + ' tertulis dua kali';
         else if (!value) error = key + ': "' + part.slice(eq + 1).trim() + '" bukan angka yang benar';
@@ -995,7 +996,7 @@
 
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
-    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
+    localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
     units: UNITS, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };

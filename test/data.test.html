@@ -513,7 +513,8 @@
     }
 
     async function testSurvey(methods) {
-      const F = KDFiles, M = { id: 'current-meter', version: '1.0', survey: 'meter', name: 'Current meter', variables: { dynamic: [], static: [] } };
+      const F = KDFiles, M = methods['current-meter'];
+      const enc = t => new TextEncoder().encode(t);
       const near = (name, got, want, tol) => log(Math.abs(got - want) <= tol, name + ' — ' + got);
       const pt = (x, d, v) => v === undefined ? { x: String(x), d: String(d) } : { x: String(x), d: String(d), v: { d6: [String(v)] } };
       const go = s => F.run(M, {}, s);
@@ -576,7 +577,7 @@
       no('kecepatan di tepi', { way: 'mid', pts: [pt(0, 1, .4), pt(1, 1, .4), pt(2, 0)] }, 'di tepi dianggap 0');
 
       // cadangan
-      const known = { ...methods, 'current-meter': M, 'current-meter@1.0': M }, survey = { way: 'mean', meter: oss, pts: slope.map((p, i) => i === 2 ? { ...p, v: { d2: ['80', '40'], d8: ['60', '40'] } } : p) };
+      const known = { ...methods, 'current-meter@1.0': M }, survey = { way: 'mean', meter: oss, pts: slope.map((p, i) => i === 2 ? { ...p, v: { d2: ['80', '40'], d8: ['60', '40'] } } : p) };
       const res = go(survey), r = { id: 's1', t: '2026-12-24T03:00:00.000Z', loc: 'K1', m: 'current-meter', ver: '1.0', in: {}, survey, Q: res.Q, ls: res.litersPerSecond, note: res.flowType, warn: res.warnings, read: 'manual', photo: null };
       const data = { locations: { K1: { method: 'current-meter', values: {} } }, measurements: [r], photos: [], tables: {}, own: [] };
       const zip = async d => new Uint8Array(await (await F.backup(d, known, {})).arrayBuffer());
@@ -598,13 +599,14 @@
       }
       const cells = F.logCsv([r], known, data.locations).split('\r\n')[1].split(';');
       eq('CSV: ringkasan di kolom parameter', cells[4], 'cara=mean-section|titik=2|luas_m2=' + res.area.toFixed(4) + '|v_m/s=' + res.speed.toFixed(4));
+      eq('CSV lokasi bolak-balik: tanpa dimensi', F.readLocations(enc(F.locationsCsv(data.locations, known)), known, {}), [{ name: 'K1', method: 'current-meter', values: {} }]);
     }
 
     (async () => {
       try {
         await testStore();
         const methods = {};
-        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum', 'tabel-hq', 'tabel-h1-h2']) methods[id] = await fetchMethod(id);
+        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum', 'tabel-hq', 'tabel-h1-h2', 'current-meter']) methods[id] = await fetchMethod(id);
         await testExport(methods);
         await testImport(methods);
         await testTable(methods);

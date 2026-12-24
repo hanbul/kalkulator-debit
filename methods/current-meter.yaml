@@ -1,0 +1,36 @@
+# Metode: kecepatan–luas dengan current meter (alat ukur arus).
+# Isiannya daftar titik ukur, jadi rumusnya tidak ditulis di sini: lihat runMeter di shared/files.js.
+id: current-meter
+version: "1.0"  # naikkan bila cara menghitung berubah; dicatat di setiap pengukuran
+name: Current meter
+description: >
+  Penampang dibagi menjadi beberapa bagian. Di setiap titik ukur diisi jarak
+  dari tepi, kedalaman, dan kecepatan. Debit = jumlah dari luas × kecepatan
+  semua bagian. Kecepatan di kedua tepi air dianggap 0.
+
+
+  Mid-section (SNI 8066): setiap titik mewakili setengah jarak ke titik di kiri
+  dan kanannya. Contoh: titik di 0,5 m, dalam 1,57 m, kecepatan 0,40 m/s, titik
+  tetangga di 0,225 dan 0,9 m. Lebar = (0,9 − 0,225) ÷ 2 = 0,3375 m, luas =
+  0,53 m², debit bagian = 0,21 m³/s.
+
+
+  Mean-section: luas di antara dua titik dikalikan rata-rata kecepatan kedua
+  titik itu. Titik profil (jarak dan kedalaman saja, tanpa kecepatan) bisa
+  ditambah di mana pun dasar saluran berbelok, misalnya di dekat pinggir.
+  Titik profil hanya mengubah luas.
+
+
+  Letak alat dihitung dari muka air. Kedalaman (d) kurang dari 0,75 m: satu
+  titik di 0,6d. Lebih dari 0,75 m: dua titik di 0,2d dan 0,8d, dirata-rata.
+  Tiga titik: (v0,2 + 2 × v0,6 + v0,8) ÷ 4.
+
+
+  Atur jarak titik supaya tidak ada bagian yang memuat lebih dari 1/5 debit.
+reference: "SNI 8066:2015, Tata cara pengukuran debit aliran sungai dan saluran terbuka menggunakan alat ukur arus dan pelampung (mid-section, letak titik, batas 1/5). Mean-section: USBR, Water Measurement Manual, bab 10 pasal 14, simple average method, https://www.usbr.gov/tsc/techreferences/mands/wmm/chap10_14.html"
+
+survey: meter  # isian berupa daftar titik ukur
+
+variables:
+  dynamic: []
+  static: []
