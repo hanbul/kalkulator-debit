@@ -1,4 +1,4 @@
-const CACHE = 'kalkulator-debit-v3.36';
+const CACHE = 'kalkulator-debit-v3.37';
 const ASSETS = [
   './index.html',
   './debit-pintu-sorong.html',
@@ -8,11 +8,13 @@ const ASSETS = [
   './shared/engine.js',
   './shared/store.js',
   './shared/files.js',
+  './shared/method.js',
   './shared/vendor/js-yaml.min.js',
   './methods/index.yaml',
   './methods/pintu-sorong.yaml',
   './methods/ambang-lebar.yaml',
   './methods/debit-umum.yaml',
+  './methods/contoh-metode.yaml',
   './assets/icon-192.png',
   './assets/icon-512.png'
 ];

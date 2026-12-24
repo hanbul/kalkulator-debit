@@ -123,7 +123,7 @@
             while (nextIs('op', ',')) { pos++; args.push(parseOr()); }
           }
           take('op', ')');
-          if (!FUNCTIONS[name]) throw new Error('Fungsi tidak dikenal: "' + name + '"');
+          if (!Object.prototype.hasOwnProperty.call(FUNCTIONS, name)) throw new Error('Fungsi tidak dikenal: "' + name + '"');
           return { op: 'call', name: name, args: args };
         }
         return { op: 'var', name: name };

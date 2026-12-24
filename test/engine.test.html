@@ -18,6 +18,7 @@
   <script src="../shared/vendor/js-yaml.min.js"></script>
   <script src="../shared/formula.js"></script>
   <script src="../shared/engine.js"></script>
+  <script src="../shared/method.js"></script>
   <script src="../calc/pintu-sorong.js"></script>
   <script>
     const out = document.getElementById('out');
@@ -144,9 +145,10 @@
     Promise.all([
       loadYaml('../methods/pintu-sorong.yaml'),
       loadYaml('../methods/ambang-lebar.yaml'),
-      loadYaml('../methods/debit-umum.yaml')
+      loadYaml('../methods/debit-umum.yaml'),
+      fetch('../methods/contoh-metode.yaml').then(r => r.text())
     ])
-      .then(([method, ambang, umum]) => {
+      .then(([method, ambang, umum, contoh]) => {
 
         // golden cases from test/pintu-sorong.test.html
         [
@@ -231,6 +233,86 @@
         eq('umum default C=1 a=1,5', du3.Q, 1);
         const du4 = MethodEngine.run(umum, { h1: 5, h0: 10, C: 2, a: 1.5 });
         log(du4.ok === false && du4.message.indexOf('efektif') !== -1, 'umum h1 < h0 -> error');
+
+        // ---------- G. pemeriksa berkas metode buatan pengguna ----------
+        const parse = KDMethod.parse;
+        const ok1 = parse(contoh);
+        eq('contoh-metode: tanpa masalah', ok1.problems.join('|'), '');
+        approx('contoh-metode: 1,84·1·0,2^1,5 = 164,57 l/s', ok1.examples[0].got, 164.5746, 0.0001);
+        eq('contoh-metode: baris akhir Windows', parse(contoh.replace(/\n/g, '\r\n')).problems.join('|'), '');
+        // contoh tabel yang dikomentari di berkas itu juga harus benar bila diaktifkan
+        const aktif = contoh.replace(/^#( {2,}(- id: C\d|table|x:|y:|xs:|ys:|values:|outside: error$|points:|- \[).*)$/gm, '$1');
+        const tabelContoh = aktif.slice(aktif.search(/^ +- id: C1/m)).split('\n').filter(s => !/^#/.test(s)).join('\n');
+        const dgnTabel = parse(contoh.replace('  - id: Q ', tabelContoh + '\n  - id: Q '));
+        eq('contoh-metode: contoh tabel', dgnTabel.problems.join('|'), '');
+        eq('contoh-metode: kedua tabel terbaca', dgnTabel.method.compute.filter(s => s.table || s.table2d).length, 2);
+
+        // metode bawaan yang ditulis ulang sebagai metode sendiri: hasilnya harus persis sama
+        const asOwn = (m, x) => {
+          const o = JSON.parse(JSON.stringify(m));
+          delete o.info_html;
+          return parse(jsyaml.dump(Object.assign(o, { schema: 1, id: 'sendiri-' + m.id, examples: [x] })));
+        };
+        const ownAmbang = asOwn(ambang, { inputs: { h1: 23, h2: 21, b: 50, p: 20, L: 60 }, litersPerSecond: al2.litersPerSecond });
+        eq('ambang lebar sebagai metode sendiri', ownAmbang.problems.join('|'), '');
+        const ownGate = asOwn(method, { inputs: { h1: 100, h2: 10, a: 20, b: 100, cc: 0.6 }, litersPerSecond: MethodEngine.run(method, { h1: 100, h2: 10, a: 20, b: 100, cc: 0.6 }).litersPerSecond });
+        eq('pintu sorong sebagai metode sendiri', ownGate.problems.join('|'), '');
+        let beda = 0;
+        for (const h1 of [5, 23, 60, 100]) for (const h2 of [0, 10, 21.5, 90]) for (const a of [0, 10, 40]) {
+          const g = { h1, h2, a, b: 100, cc: 0.6 }, w = { h1, h2, b: 50, p: 20, L: 60 };
+          if (JSON.stringify(MethodEngine.run(method, g)) !== JSON.stringify(MethodEngine.run(ownGate.method, g))) {
+            const p = MethodEngine.run(method, g), q = MethodEngine.run(ownGate.method, g);
+            if (p.ok !== q.ok || p.Q !== q.Q || p.litersPerSecond !== q.litersPerSecond || p.message !== q.message || p.flowType !== q.flowType) beda++;
+          }
+          const p = MethodEngine.run(ambang, w), q = MethodEngine.run(ownAmbang.method, w);
+          if (p.ok !== q.ok || p.Q !== q.Q || p.message !== q.message || p.C !== q.C) beda++;
+        }
+        eq('metode sendiri = metode bawaan', beda, 0);
+
+        // setiap berkas salah ditolak dengan pesan yang menyebut sebabnya
+        const tolak = (nama, dari, ke, pesan) => {
+          if (contoh.indexOf(dari) < 0) return log(false, 'tolak ' + nama + ' — teks "' + dari + '" tidak ada di contoh');
+          const p = parse(contoh.replace(dari, ke)).problems.join(' | ');
+          log(p.indexOf(pesan) >= 0, 'tolak ' + nama + ': ' + p.slice(0, 230));
+        };
+        tolak('lupa divide', 'unit: cm, divide: 100 }', 'unit: cm }', 'seharusnya 164,6 l/s, hasil rumus 164575 l/s');
+        tolak('contoh meleset', '164.6', '170', 'seharusnya 170 l/s');
+        tolak('nama salah di rumus', 'C * b * h1^1.5', 'C * b * hx^1.5', 'nama "hx" tidak dikenal');
+        tolak('kurung kurang', 'C * b * h1^1.5', 'C * (b * h1^1.5', 'Rumus tidak valid');
+        tolak('fungsi asing', 'C * b * h1^1.5', 'constructor(h1)', 'Fungsi tidak dikenal');
+        tolak('koma di konstanta', 'C: 1.84', 'C: 1,84', 'Pakai titik');
+        tolak('koma di contoh', 'h1: 20, b', 'h1: 20,5, b', 'Pakai titik');
+        tolak('koma di rumus', 'h1^1.5"', 'h1^1,5"', 'Pakai titik');
+        tolak('versi tanpa kutip', 'version: "1.0"', 'version: 1.0', 'tanda kutip');
+        tolak('id tanpa awalan', 'id: sendiri-ambang-tajam', 'id: ambang-lebar', 'diawali "sendiri-"');
+        tolak('tanpa schema', 'schema: 1 ', '# ', 'schema: 1');
+        tolak('schema lebih baru', 'schema: 1 ', 'schema: 2 ', 'lebih baru');
+        tolak('info_html', 'constants:', 'info_html: "<img src=x onerror=alert(1)>"\nconstants:', 'info_html');
+        tolak('bagian asing', 'constants:', 'script: x\nconstants:', '"script" tidak dikenal');
+        tolak('h1 dalam m', '{ id: h1, label: "Tinggi air di atas ambang", unit: cm, divide: 100 }', '{ id: h1, label: H, unit: m }', 'harus memakai cm');
+        tolak('dimensi dalam m', '{ id: b, label: "Lebar ambang", unit: cm, divide: 100 }', '{ id: b, label: B, unit: m }', 'tulis dalam cm');
+        tolak('h0', '- { id: b,', '- { id: h0, label: Nol, unit: cm }\n    - { id: b,', 'titik nol peilschaal');
+        tolak('nama terlarang', '- { id: b,', '- { id: __proto__, label: x }\n    - { id: b,', 'tidak bisa dipakai');
+        tolak('nama milik aplikasi', '- { id: b,', '- { id: ok, label: x }\n    - { id: b,', 'sudah dipakai aplikasi');
+        tolak('hasil menimpa ok', 'examples:', 'output: { ok: Q }\nexamples:', 'sudah dipakai aplikasi');
+        tolak('tanpa Q', '- id: Q ', '- id: debit ', 'belum menghasilkan "Q"');
+        tolak('tanpa contoh', /examples:[\s\S]*/.exec(contoh)[0], '', '"examples"');
+        tolak('isian contoh kurang', 'h1: 20, b: 100', 'h1: 20', 'isian "b" belum ada');
+        tolak('YAML rusak', 'constants:', 'constants: [', 'tidak bisa dibaca sebagai YAML');
+        tolak('nama dobel', 'constants:', 'name: Lagi\nconstants:', 'tertulis dua kali');
+        tolak('kode JavaScript', 'name: Ambang', 'name: !!js/function "function(){}" #', 'tidak bisa dibaca');
+        tolak('Q minus', 'C * b * h1^1.5', '0 - C * b * h1^1.5', 'tidak memberi hasil');
+        const tabel = t => '- id: C2\n    ' + t.replace(/\n/g, '\n    ') + '\n  - id: Q ';
+        tolak('koma di tabel', '- id: Q ', tabel('table:\n  x: h1\n  outside: error\n  points:\n    - [0.05, 1,80]\n    - [0.5, 1.86]'), 'baris 1: ada 3 angka, seharusnya 2');
+        tolak('koma di tabel 2 arah', '- id: Q ', tabel('table2d: { x: h1, y: b, outside: error, xs: [0.1, 0.5], ys: [1, 2], values: [[0,850, 0.9], [0.8, 0.9]] }'), 'baris 1: ada 3 angka, seharusnya 2');
+        tolak('baris tabel kurang', '- id: Q ', tabel('table2d: { x: h1, y: b, outside: error, xs: [0.1, 0.5], ys: [1, 2], values: [[0.8, 0.9]] }'), 'ada 1 baris values, seharusnya 2');
+        tolak('tabel tanpa outside', '- id: Q ', tabel('table: { x: h1, points: [[0, 1], [1, 2]] }'), 'tulis "outside"');
+        tolak('tabel tidak urut', '- id: Q ', tabel('table: { x: h1, outside: error, points: [[1, 1], [0, 2]] }'), 'urut dari kecil ke besar');
+        const bom = 'a: &a [1,1,1,1,1,1,1,1,1]\n' + 'bcdefgh'.split('').map((c, i) => c + ': &' + c + ' [' + Array(9).fill('*' + 'abcdefg'[i]).join() + ']').join('\n');
+        eq('isi mengembang ditolak', parse(bom).problems.join(), 'Isi berkas terlalu banyak.');
+        eq('berkas besar ditolak', parse('#'.repeat(100001)).problems.length, 1);
+        ['', 'halo', '- 1', '\u0000PK'].forEach(t => log(parse(t).method === null, 'bukan berkas metode: ' + JSON.stringify(t)));
+        eq('urutan versi', [['1.10', '1.9'], ['1.0', '1'], ['1.0', '2.0']].map(v => Math.sign(KDMethod.compareVersion(v[0], v[1]))).join(), '1,0,-1');
 
         finish();
       })

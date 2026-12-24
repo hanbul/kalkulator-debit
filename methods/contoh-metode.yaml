@@ -1,0 +1,66 @@
+# Contoh berkas metode untuk Kalkulator Debit.
+# Salin, ubah isinya, lalu impor lewat Hitung cepat > menu ⋮ > Metode sendiri.
+#
+# - Desimal memakai titik (1.84), bukan koma.
+# - Jumlah spasi di awal baris penting; pakai spasi, bukan tab.
+# - Tulisan setelah tanda # hanya catatan, tidak dibaca aplikasi.
+
+schema: 1                      # bentuk berkas, jangan diubah
+id: sendiri-ambang-tajam       # harus diawali "sendiri-", huruf kecil tanpa spasi
+version: "1.0"                 # naikkan bila rumus atau angkanya berubah
+name: Ambang tajam persegi
+author: Nama Anda
+reference: "Rumus Francis untuk ambang tajam tanpa penyempitan samping. Ganti dengan sumber yang Anda pakai."
+description: Ambang tajam selebar saluran. h1 diukur dari puncak ambang. Hanya contoh, periksa rumus dan koefisiennya sebelum dipakai di lapangan.
+
+constants:
+  C: 1.84
+
+variables:
+  dynamic:                     # dibaca setiap mengukur. h1 = tinggi air hulu, h2 = hilir, selalu cm
+    - { id: h1, label: "Tinggi air di atas ambang", unit: cm, divide: 100 }
+  static:                      # tetap, disimpan sekali per lokasi
+    - { id: b, label: "Lebar ambang", unit: cm, divide: 100 }
+# divide: 100 mengubah cm menjadi m sebelum masuk rumus
+
+compute:                       # dihitung berurutan dari atas ke bawah
+  - check: "h1 > 0"            # bila tidak dipenuhi: tidak ada hasil, pesannya ditampilkan
+    invalid: [h1]
+    message: "Tinggi air harus lebih besar dari 0 cm."
+  - check: "h1 >= 0.03"        # level: warning = tetap dihitung, dengan peringatan
+    level: warning
+    message: "Tinggi air kurang dari 3 cm, hasilnya kurang teliti."
+  - id: Q                      # wajib ada: debit dalam m³/s
+    formula: "C * b * h1^1.5"  # + - * / ^ ( ) sqrt exp ln abs tan min max
+
+examples:                      # hitung sendiri dengan kalkulator, minimal satu
+  - inputs: { h1: 20, b: 100 } # seperti yang diketik di aplikasi (cm)
+    litersPerSecond: 164.6     # debit yang seharusnya, selisih paling banyak 1%
+
+# ----- Koefisien dari tabel -----
+# Untuk memakainya: pindahkan ke "compute" sebelum Q, lalu hapus tanda # di depannya.
+# Hasilnya (C1 atau C2) dipakai di rumus Q.
+# Nilai di antara dua titik dihitung dengan garis lurus.
+# outside = bila nilainya di luar tabel: error (tidak ada hasil),
+#           warn (nilai tepi dengan peringatan), clamp (nilai tepi tanpa peringatan).
+#
+# Satu arah, setiap baris [x, hasil]:
+#  - id: C1
+#    table:
+#      x: "h1"
+#      outside: error
+#      points:
+#        - [0.05, 1.80]
+#        - [0.50, 1.86]
+#
+# Dua arah, misalnya nomogram. Kolom = xs, baris = ys, semua harus terisi:
+#  - id: C2
+#    table2d:
+#      x: "h1 / b"
+#      y: "h1"
+#      outside: error
+#      xs: [0.1, 0.5, 1.0]
+#      ys: [0.05, 0.50]
+#      values:
+#        - [1.78, 1.80, 1.82]
+#        - [1.80, 1.84, 1.86]
