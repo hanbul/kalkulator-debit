@@ -5,3 +5,4 @@ methods:
   - { id: debit-umum,   file: debit-umum.yaml,   name: "Debit Umum (Q = C·h^a)" }
   # table: debit dari tabel milik lokasi, jadi tidak ada di Hitung cepat
   - { id: tabel-hq,     file: tabel-hq.yaml,     name: "Tabel h–Q", table: true }
+  - { id: tabel-h1-h2,  file: tabel-h1-h2.yaml,  name: "Tabel hulu–hilir", table: true }

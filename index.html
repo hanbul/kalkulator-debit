@@ -74,6 +74,16 @@
     .table-row span { overflow-wrap: anywhere; }
     .table-files { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
     .table-files .action:first-of-type { grid-column: 1 / -1; }
+    /* tabel dua arah: judul baris dan kolom tetap terlihat saat digeser */
+    .form .form, .table-box { min-width: 0; } /* yang bergeser hanya tabelnya, bukan seluruh layar */
+    .table-view { overflow: auto; max-height: 320px; margin-bottom: 8px; }
+    .table-view .empty { position: sticky; left: 0; margin-bottom: 6px; }
+    .table-view table { border-collapse: separate; border-spacing: 0; background: var(--white); font-size: 16px; }
+    .table-view th, .table-view td { padding: 8px 10px; border-bottom: 1px solid #ddd; text-align: right; white-space: nowrap; }
+    .table-view th { background: #e3e5f1; position: sticky; left: 0; }
+    .table-view tr:first-child th { top: 0; z-index: 1; }
+    .table-view tr:first-child th:not(:first-child) { left: auto; }
+    .table-view tr:first-child th:first-child { z-index: 2; }
     .notes { border-top: 1px solid var(--line); padding: 12px 0 4px; font-size: 14px; line-height: 1.4; color: #222; }
     .notes strong { display: block; margin-bottom: 4px; }
     .status { margin-top: 6px; color: var(--muted); }
@@ -490,7 +500,8 @@
         'pintu-sorong': 'M5 3v18M19 3v18M5 5h14M8 5v8h8V5M7 18c1.5-1.3 3-1.3 5 0s3.5 1.3 5 0',
         'ambang-lebar': 'M3 20h18M7 20v-7h10v7M3 8c3 0 4 .5 6 .5s5 .5 7 2 3 4.5 5 4.5',
         'debit-umum': 'M4 4v16h16M6 18c5-1 9-5 12-12',
-        'tabel-hq': 'M4 5h16v14H4zM4 10h16M4 14.5h16M12 5v14'
+        'tabel-hq': 'M4 5h16v14H4zM4 10h16M4 14.5h16M12 5v14',
+        'tabel-h1-h2': 'M4 5h16v14H4zM4 10h16M4 14.5h16M9 5v14M14.5 5v14'
       };
       function icon(name) {
         var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
@@ -1343,7 +1354,7 @@
         } else menu.appendChild(el('div', 'empty', 'Belum ada catatan. Tekan Catat setelah mengisi bacaan.'));
 
         menu.appendChild(el('div', 'menu-head', 'Cadangan lengkap'));
-        menu.appendChild(el('div', 'empty', 'Satu berkas .zip berisi semua lokasi, catatan, dan metode sendiri, untuk disimpan atau dipindah ke ponsel lain. Kosongkan tanggal untuk semua catatan.'));
+        menu.appendChild(el('div', 'empty', 'Satu berkas .zip berisi semua lokasi (dengan tabel debitnya), catatan, dan metode sendiri, untuk disimpan atau dipindah ke ponsel lain. Kosongkan tanggal untuk semua catatan.'));
         function dateField(text) {
           var label = el('label', 'date-row');
           label.appendChild(el('span', 'label', text));
@@ -1873,10 +1884,10 @@
         recalc();
       }
 
-      // ----- isian tabel h–Q: satu baris = satu titik, baris kosong diabaikan
-      // units: { level, q }, objek yang sama dengan pilihan satuan di layar lokasi; nameOf: nama lokasi untuk nama berkas
-      function tableEditor(units, nameOf) {
-        var node = el('div'), files = node.appendChild(el('div', 'table-files'));
+      // ----- tombol berkas untuk satu tabel; two = tabel dua arah, nameOf: nama lokasi untuk nama berkas
+      // current: hasil { table }, { problem }, atau {} bila masih kosong; onTable: dipanggil dengan tabel dari berkas
+      function tableFiles(two, nameOf, current, onTable) {
+        var files = el('div', 'table-files');
         var picker = files.appendChild(el('input')); // tanpa accept: sebagian Android tidak mengenal .csv
         picker.type = 'file';
         picker.hidden = true;
@@ -1885,19 +1896,55 @@
         files.appendChild(button('action secondary', 'Unduh CSV', function () { save('csv', KDFiles.tableCsv); }));
         // tabel kosong: yang diunduh template kosong
         function save(type, make) {
-          var res = texts().length ? read() : {};
+          var res = current();
           if (res.problem) return notify('Belum bisa diunduh. ' + res.problem, 'error');
-          download(make(res.table), 'tabel-' + (nameOf().replace(/[^\w-]+/g, '-') || 'template') + '.' + type);
+          download(make(res.table, two), 'tabel-' + (nameOf().replace(/[^\w-]+/g, '-') || 'template') + '.' + type);
         }
         picker.addEventListener('change', function () {
           var file = picker.files[0];
           if (!file) return;
-          new Response(file).arrayBuffer().then(function (b) { return KDFiles.readTableFile(new Uint8Array(b)); }).then(function (table) {
-            set(table);
-            changed();
+          new Response(file).arrayBuffer().then(function (b) { return KDFiles.readTableFile(new Uint8Array(b), two); }).then(function (table) {
+            onTable(table);
+            files.dispatchEvent(new Event('input', { bubbles: true }));
             notify('Terisi dari ' + file.name + '. Belum disimpan: periksa isinya, lalu tekan Simpan.', 'ok');
           }).catch(function (e) { notify('Berkas ditolak. ' + e.message + ' Isian tabel tidak berubah.', 'error'); }).then(function () { picker.value = ''; });
         });
+        return files;
+      }
+      // tabel dua arah: hanya diisi dari berkas, di sini cuma ditampilkan
+      function tableViewer(units, nameOf) {
+        var node = el('div', 'table-box'), current = null;
+        node.appendChild(tableFiles(true, nameOf, function () { return current ? { table: current } : {}; }, set));
+        var box = node.appendChild(el('div', 'table-view')), status = node.appendChild(el('div', 'empty'));
+        function set(table) {
+          current = table;
+          box.textContent = '';
+          box.hidden = !table;
+          status.textContent = table ? KDFiles.tableText(table, units) + '. Periksa apakah satuannya benar.' : 'Belum ada tabel.';
+          if (!table) return;
+          box.appendChild(el('div', 'empty', 'Hulu (' + units.level + ') ke bawah, hilir (' + units.level + ') ke kanan, isi Q (' + units.q + ')'));
+          var view = box.appendChild(el('table'));
+          KDFiles.tableRows(table).forEach(function (cells, y) {
+            var line = view.appendChild(el('tr'));
+            cells.forEach(function (v, x) {
+              var isQ = x && y;
+              line.appendChild(el(isQ ? 'td' : 'th', '', v === '' ? (isQ ? '–' : '') : showNum(KDFiles.convert(v, isQ ? 'l/s' : 'cm', isQ ? units.q : units.level))));
+            });
+          });
+        }
+        set(null);
+        return {
+          node: node, set: set,
+          read: function () { return current ? { table: current } : { problem: 'Isi dulu dari berkas Excel atau CSV.' }; },
+          changeUnit: function () { set(current); }
+        };
+      }
+
+      // ----- isian tabel h–Q: satu baris = satu titik, baris kosong diabaikan
+      // units: { level, q }, objek yang sama dengan pilihan satuan di layar lokasi
+      function tableEditor(units, nameOf) {
+        var node = el('div');
+        node.appendChild(tableFiles(false, nameOf, function () { return texts().length ? read() : {}; }, set));
         var head = node.appendChild(el('div', 'table-row')), list = node.appendChild(el('div')), rows = [];
         node.appendChild(button('action secondary', 'Urutkan menurut h', function () {
           function number(r) { var n = readNum(r[0].value); return n ? parseFloat(n) : Infinity; }
@@ -2104,10 +2151,11 @@
             method = m;
             inputs = {};
             var start = existing ? existing.values || {} : (from === id ? storageGet('kd-static-' + id) || {} : {});
-            dimHead.textContent = m.table ? 'Tabel h–Q' : 'Dimensi';
+            dimHead.textContent = m.table ? 'Tabel debit' : 'Dimensi';
             if (m.table) {
-              fields.appendChild(el('div', 'empty', 'Satu baris satu titik, h dari kecil ke besar. Bisa juga diisi dari berkas: unduh Excel-nya sebagai template (isinya selalu cm dan l/s), atau tempel dua kolom di baris pertama. Jarak h paling jauh 5 cm, lebih rapat di dekat 0, karena di antara titik dipakai garis lurus.'));
-              editor = tableEditor(units, function () { return existing ? editName : nameInput.value.trim(); });
+              var two = m.table.length === 2;
+              fields.appendChild(el('div', 'empty', two ? 'Tabel dua arah diisi dari berkas. Unduh Excel sebagai template: h hulu ke bawah, h hilir ke kanan, isi Q (selalu cm dan l/s). Kosongkan sel yang tidak mungkin. Q naik bila hulu naik, dan tidak boleh naik bila hilir naik.' : 'Satu baris satu titik, h dari kecil ke besar. Bisa juga diisi dari berkas: unduh Excel-nya sebagai template (isinya selalu cm dan l/s), atau tempel dua kolom di baris pertama. Jarak h paling jauh 5 cm, lebih rapat di dekat 0, karena di antara titik dipakai garis lurus.'));
+              editor = (two ? tableViewer : tableEditor)(units, function () { return existing ? editName : nameInput.value.trim(); });
               if (oldTable) editor.set(oldTable);
               fields.appendChild(editor.node);
             }
@@ -2233,8 +2281,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.43',
+        version: 'v3.44',
         notes: [
+          'Metode baru Tabel hulu–hilir, misalnya untuk flume: debit dicari menurut tinggi air hulu dan hilir. Tabelnya diisi dari berkas Excel atau CSV',
           'Metode baru Tabel h–Q: simpan tabel tinggi air dan debit di lokasi (diketik, ditempel, atau dari berkas Excel/CSV; templatenya bisa diunduh), lalu cukup isi bacaan h. Di luar tabel debit tidak dihitung. Bila tabel diganti, catatan lama tetap memakai tabel lamanya',
           'Metode hitung buatan sendiri bisa ditambah dari berkas YAML: Hitung cepat, menu ⋮, Metode sendiri. Contoh berkasnya bisa diunduh di sana. Versi lama tetap disimpan untuk catatan lama, dan metode sendiri ikut di cadangan',
           'Layar ukur menampilkan pengukuran terakhir, dengan tombol Pakai angka terakhir (dalam jeda waktu ukur) dan Koreksi catatan terakhir',

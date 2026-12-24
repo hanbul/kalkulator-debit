@@ -15,11 +15,14 @@ calculation method is a YAML file based on published literature/standards.
 | Pintu sorong (aliran bebas & tenggelam) | `methods/pintu-sorong.yaml` | lihat kolom `reference` |
 | Ambang lebar persegi | `methods/ambang-lebar.yaml` | SNI 8137:2015, ISO 3846:2008 |
 | Debit umum Q = C·(h1−h0)^a | `methods/debit-umum.yaml` | kalibrasi lokasi |
+| Tabel h–Q | `methods/tabel-hq.yaml` | tabel milik lokasi |
+| Tabel hulu–hilir, misalnya flume | `methods/tabel-h1-h2.yaml` | tabel milik lokasi |
 
 ## Fitur
 
 - Hitung debit dari tinggi muka air dan dimensi bangunan
 - Simpan parameter lokasi (dimensi tidak perlu diketik ulang)
+- Simpan tabel debit per lokasi, diketik atau dari berkas Excel/CSV
 - Catat pengukuran, lihat catatan di aplikasi, unduh sebagai Excel (.xlsx) atau CSV
 - Cadangan lengkap (.zip) yang bisa dipulihkan di ponsel lain; impor lokasi dari CSV
 - Tambah metode hitung sendiri dari berkas YAML, tersimpan di ponsel (contoh: `methods/contoh-metode.yaml`)

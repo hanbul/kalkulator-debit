@@ -1,0 +1,35 @@
+# Metode: tabel dua arah, misalnya flume. Debit dibaca dari tabel milik lokasi
+# menurut tinggi air hulu (h1) dan hilir (h2).
+# Tidak ada rumus di sini: pencarian di tabel ada di shared/files.js (lookup).
+id: tabel-h1-h2
+version: "1.0"  # naikkan bila cara menghitung di antara titik berubah; dicatat di setiap pengukuran
+name: Tabel hulu–hilir
+description: >
+  Debit dicari di tabel milik lokasi menurut tinggi air hulu dan hilir,
+  misalnya untuk flume yang alirannya bisa tertahan air hilir. Di antara titik
+  tabel dipakai garis lurus ke dua arah. Di luar tabel, atau di sebelah sel
+  kosong, debit tidak dihitung.
+
+
+  h di tabel adalah angka yang terbaca di peilschaal. Bila h di tabel adalah
+  tinggi air sebenarnya, isi titik nol dan kemiringan peilschaal di lokasi:
+  bacaan dikoreksi dulu, baru dicari di tabel.
+
+
+  Makin dekat air hilir ke air hulu, debit turun makin tajam. Isi kolom hilir
+  lebih rapat di bagian itu. Mulai kolom hilir dari 0 supaya hilir yang kering
+  juga bisa dihitung.
+reference: "Tabel diisi pengguna untuk setiap lokasi, misalnya dari kalibrasi atau tabel debit bangunan."
+
+table: [h1, h2]  # bacaan yang dicari di tabel: baris, lalu kolom
+
+variables:
+  dynamic:
+    - { id: h1, label: "Tinggi air di hulu", unit: cm }
+    - { id: h2, label: "Tinggi air di hilir", unit: cm }
+  static: []
+
+display:
+  main: { value: litersPerSecond, decimals: 2, unit: "l/s" }
+  lines:
+    - "Q = {Q:4} m³/s"

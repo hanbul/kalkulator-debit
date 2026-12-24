@@ -430,23 +430,31 @@
   }
 
   // ----- berkas satu tabel h–Q, selalu cm dan l/s; table kosong = template
-  var TABLE_HEADER = ['h (cm)', 'Q (l/s)'];
-  function tableSheet(table) { // baris pertama = judul
-    return table ? { header: TABLE_HEADER, rows: tableRows(table) } : { header: TABLE_HEADER, rows: [] };
+  // two = tabel dua arah: sel kiri atas berisi judul, sisa baris pertama h hilir
+  var TABLE_HEADER = ['h (cm)', 'Q (l/s)'], TABLE_CORNER = 'Q (l/s): h hulu (cm) ke bawah / h hilir (cm) ke kanan';
+  function tableSheet(table, two) { // baris pertama = judul
+    var rows = table ? tableRows(table) : [];
+    return two ? { header: [TABLE_CORNER].concat(rows.length ? rows.shift().slice(1) : []), rows: rows } : { header: TABLE_HEADER, rows: rows };
   }
-  function tableCsv(table) {
-    var s = tableSheet(table);
-    return csv(s.header, s.rows.map(function (r) { return r.map(String); })); // teks: semua angka di belakang koma ikut
+  function tableCsv(table, two) {
+    var s = tableSheet(table, two);
+    return csv(s.header.map(String), s.rows.map(function (r) { return r.map(String); })); // teks: semua angka di belakang koma ikut
   }
   // lembar kedua hanya contoh, tidak pernah dibaca
-  function tableXlsx(table) {
-    var s = tableSheet(table), example = tableSheet({ h: [10, 15, 20, 25], q: [31.6, 58.1, 89.4, 125] });
+  function tableXlsx(table, two) {
+    var s = tableSheet(table, two), example = two
+      ? tableSheet({ h: [20, 30, 40, 50], h2: [0, 10, 20, 30], q: [[80, 80, null, null], [150, 150, 135, null], [230, 230, 230, 190], [325, 325, 325, 305]] }, true)
+      : tableSheet({ h: [10, 15, 20, 25], q: [31.6, 58.1, 89.4, 125] });
+    var notes = two ? ['Angka ini hanya contoh. Isi tabel Anda di lembar "Tabel": h hilir di baris 1 mulai kolom B, h hulu di kolom A mulai baris 2.',
+      'h dari kecil ke besar, dalam cm. Q dalam l/s. Tulisan di sel A1 jangan diubah.',
+      'Kosongkan sel yang tidak mungkin, misalnya hilir lebih tinggi dari hulu. Mulai h hilir dari 0.',
+      'Minimal 3 baris h hulu dan 2 kolom h hilir. Lembar "Contoh" tidak dibaca aplikasi.']
+      : ['Angka ini hanya contoh. Isi tabel Anda di lembar "Tabel", mulai baris 2.', 'h dari kecil ke besar, dalam cm. Q dalam l/s. Judul kolom jangan diubah.',
+        'Jarak h paling jauh 5 cm, lebih rapat di dekat 0: di antara dua titik dipakai garis lurus.', 'Minimal 3 titik. Lembar "Contoh" tidak dibaca aplikasi.'];
+    var widths = (two ? [52] : [14]).concat(example.header.slice(1).map(function () { return 14; }));
     return xlsx([
-      { name: 'Tabel', header: s.header, rows: s.rows, widths: [14, 14], plain: true },
-      { name: 'Contoh', header: example.header.concat('Keterangan'), widths: [14, 14, 90], plain: true, rows: example.rows.map(function (r, i) {
-        return r.concat(['Angka ini hanya contoh. Isi tabel Anda di lembar "Tabel", mulai baris 2.', 'h dari kecil ke besar, dalam cm. Q dalam l/s. Judul kolom jangan diubah.',
-          'Jarak h paling jauh 5 cm, lebih rapat di dekat 0: di antara dua titik dipakai garis lurus.', 'Minimal 3 titik. Lembar "Contoh" tidak dibaca aplikasi.'][i]);
-      }) }
+      { name: 'Tabel', header: s.header, rows: s.rows, widths: widths, plain: true },
+      { name: 'Contoh', header: example.header.concat('Keterangan'), widths: widths.concat(110), plain: true, rows: example.rows.map(function (r, i) { return r.concat(notes[i]); }) }
     ]);
   }
 
@@ -707,7 +715,7 @@
   }
 
   // berkas .xlsx atau .csv -> Promise tabel yang sudah diperiksa; gagal dengan pesan yang menyebut baris di berkas
-  function readTableFile(bytes) {
+  function readTableFile(bytes, two) {
     var rows;
     if (bytes[0] === 0xD0 && bytes[1] === 0xCF) return Promise.reject(new Error('Berkas .xls lama atau berkata sandi tidak bisa dibaca. Simpan ulang sebagai .xlsx tanpa kata sandi.'));
     if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
@@ -717,11 +725,12 @@
     } else rows = Promise.resolve(parseCsv(decodeText(bytes)).map(function (cells) { return { n: cells.n, cells: cells }; }));
     return rows.then(function (list) {
       list = list.filter(function (r) { return r.cells.some(function (c) { return String(c).trim() !== ''; }); });
-      var head = (list.shift() || { cells: [] }).cells.map(function (c) { return c.trim().replace(/\s+/g, ' ').toLowerCase(); });
-      if (TABLE_HEADER.some(function (h, i) { return head[i] !== h.toLowerCase(); })) {
-        throw new Error('Judul kolom harus "' + TABLE_HEADER.join('" dan "') + '" di baris paling atas. Pakai templatenya supaya satuannya tidak tertukar.');
+      var head = (list[0] || { cells: [] }).cells.map(function (c) { return String(c || '').trim().replace(/\s+/g, ' ').toLowerCase(); });
+      var want = two ? [TABLE_CORNER] : TABLE_HEADER;
+      if (want.some(function (h, i) { return head[i] !== h.toLowerCase(); })) {
+        throw new Error((two ? 'Sel kiri atas harus "' : 'Judul kolom harus "') + want.join('" dan "') + (two ? '".' : '" di baris paling atas.') + ' Pakai templatenya supaya satuannya tidak tertukar.');
       }
-      var res = readTable(list, false);
+      var res = readTable(two ? list : list.slice(1), two);
       if (res.problem) throw new Error(res.problem);
       return res.table;
     });

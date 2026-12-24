@@ -374,7 +374,7 @@
     }
 
     async function testTable(methods) {
-      const hq = methods['tabel-hq'], two = { ...hq, table: ['h1', 'h2'] };
+      const hq = methods['tabel-hq'], two = methods['tabel-h1-h2'];
       const rows = text => text.split('\n').map((l, i) => ({ n: i + 1, cells: l.split(';') }));
       const read = (text, dua, units) => F.readTable(rows(text), !!dua, units);
       const good = '10;31,6\n15;58.1\n20;89,4';
@@ -452,6 +452,21 @@
       await fails('berkas: Excel, sel kosong disebut barisnya', async () => F.readTableFile(await office('<row r="3"><c r="A3"><v>10</v></c><c r="B3"><v>1</v></c></row><row r="6"><c r="B6"><v>2</v></c></row>')), 'Baris 6: h kosong');
       await fails('berkas: Excel, rumus gagal', async () => F.readTableFile(await office('<row r="3"><c r="A3"><v>10</v></c><c r="B3" t="e"><v>#DIV/0!</v></c></row>')), 'Baris 3: Q "#DIV/0!" bukan angka');
 
+      // berkas dua arah
+      eq('berkas dua arah: Excel bolak-balik', await F.readTableFile(await bytes(F.tableXlsx(t2, true)), true), t2);
+      eq('berkas dua arah: CSV bolak-balik', await F.readTableFile(enc(F.tableCsv(t2, true)), true), t2);
+      const wide = { h: [10, 20, 30], h2: Array.from({ length: 60 }, (_, i) => i / 2), q: [1, 2, 3].map(k => Array.from({ length: 60 }, (_, i) => k * 100 - i)) };
+      eq('berkas dua arah: 60 kolom (lewat Z) di Excel', await F.readTableFile(await bytes(F.tableXlsx(wide, true)), true), wide);
+      const C = F.tableCsv(null, true).trim();
+      await fails('berkas dua arah: template kosong', async () => F.readTableFile(await bytes(F.tableXlsx(null, true)), true), 'minimal 2 kolom h hilir');
+      await fails('berkas dua arah: baris disebut seperti di berkas', async () => F.readTableFile(enc(C + ';0;10\n20;100;90\n30;200;210\n40;300;290'), true), 'Baris 3: Q di kolom 3 (210) lebih besar dari di kirinya');
+      await fails('berkas dua arah di metode satu arah', async () => F.readTableFile(enc(F.tableCsv(t2, true))), 'Judul kolom harus');
+      await fails('berkas satu arah di metode dua arah', async () => F.readTableFile(enc(F.tableCsv(fine)), true), 'Sel kiri atas harus');
+      eq('dua arah: titik nol hulu dan hilir', F.run(two, { h1: '35', h1_nol: '5', h2: '18', h2_nol: '-2' }, t2).litersPerSecond, 150);
+      const loc2 = { F1: { method: 'tabel-h1-h2', values: { h1_nol: '0', h1_miring: '0', h2_nol: '0', h2_miring: '0' }, table: 'z' } };
+      const back2 = await F.readBackup(await bytes(await F.backup({ locations: loc2, photos: [], tables: { z: { id: 'z', ...t2 } }, measurements: [rec({ loc: 'F1', m: 'tabel-h1-h2', in: { h1: '35', h2: '15' }, Q: 0.2325, ls: 232.5, table: 'z' })] }, methods, {})), methods, {});
+      eq('dua arah: cadangan utuh dan Q cocok', [back2.different, back2.unchecked, back2.skipped, back2.tables[0], back2.locations[0].table], [0, 0, [], { ...t2, id: 'z' }, 'z']);
+
       // simpan, ganti tabel, cadangan, pulih
       await wipe();
       await S.open(DB, {});
@@ -501,7 +516,7 @@
       try {
         await testStore();
         const methods = {};
-        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum', 'tabel-hq']) methods[id] = await fetchMethod(id);
+        for (const id of ['pintu-sorong', 'ambang-lebar', 'debit-umum', 'tabel-hq', 'tabel-h1-h2']) methods[id] = await fetchMethod(id);
         await testExport(methods);
         await testImport(methods);
         await testTable(methods);
