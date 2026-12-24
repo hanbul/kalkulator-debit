@@ -655,6 +655,31 @@
       eq('CSV pelampung', F.logCsv([r], known, {}).split('\r\n')[1].split(';')[4], 'k=0.8|L_m=20|lintasan=3|penampang=2|luas_m2=' + both.area.toFixed(4) + '|v_m/s=' + both.speed.toFixed(4));
     }
 
+    async function testEdges(methods) {
+      const F = KDFiles, M = methods['current-meter'], go = s => F.run(M, {}, s), near = (name, got, want) => log(Math.abs(got - want) < 1e-9, name + ' — ' + got);
+      const box = (way, a, b, depth = '0.5') => ({ way, pts: [{ x: '0', d: depth, ...(a && { e: a }) }, { x: '0.2', d: '0.5', v: { d6: ['0.5'] } }, { x: '0.5', d: '0.5', v: { d6: ['0.6'] } }, { x: '0.8', d: '0.5', v: { d6: ['0.5'] } }, { x: '1', d: depth, ...(b && { e: b }) }] });
+      const smooth = { m: '10' }, rough = { m: '4' };
+      near('tepi 0', go(box('mean')).Q, 0.215);
+      near('tepi halus, ISO 748: 10/11', go(box('mean', smooth, smooth)).Q, 0.165 + 0.2 * 0.5 * 10 / 11);
+      near('tepi kasar: 4/5', go(box('mean', rough, rough)).Q, 0.165 + 0.2 * 0.5 * 0.8);
+      near('tepi kiri halus, kanan 0', go(box('mean', smooth)).Q, 0.165 + 0.1 * 0.5 * 10 / 11 + 0.025);
+      near('tepi diketik, mean-section', go(box('mean', { v: '0.3' }, { v: '0.3' })).Q, 0.165 + 0.2 * 0.4);
+      near('tepi diketik, mid-section', go(box('mid', { v: '0.3' }, { v: '0.3' })).Q, go(box('mid')).Q + 2 * 0.1 * 0.5 * 0.3);
+      near('dinding ISO tidak dipakai di mid-section', go(box('mid', smooth, smooth)).Q, go(box('mid')).Q);
+      near('tepi miring tetap 0', go(box('mean', smooth, { v: '0.3' }, '0')).Q, go(box('mean', null, null, '0')).Q);
+      near('luas tidak berubah', go(box('mean', smooth, rough)).area, 0.5);
+      log(!go(box('mean', { v: '' })).ok && !go(box('mean', { v: '-1' })).ok && !go(box('mean', { m: '0' })).ok, 'tepi kosong, minus, atau m = 0 ditolak');
+      log(go(box('mean', smooth)).flowType.includes('tepi awal dinding m = 10 (ISO 748), tepi akhir 0'), 'keterangan tepi');
+
+      const known = { ...methods, 'current-meter@1.0': M }, units = { way: 'Mean-section', edge: 'Dinding halus', dist: 'cm', speed: 'Putaran' };
+      const survey = box('mean', smooth, { v: '0.3' }), q = go(survey);
+      const r = { id: 'e1', t: '2026-12-24T03:00:00.000Z', loc: 'K', m: 'current-meter', ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: [], read: 'manual', photo: null };
+      const data = { locations: { K: { method: 'current-meter', values: {}, units } }, measurements: [r], photos: [], tables: {}, own: [] };
+      const back = await F.readBackup(new Uint8Array(await (await F.backup(data, known, {})).arrayBuffer()), known, {});
+      eq('cadangan: tepi dan pengaturan lokasi utuh', [back.different, back.skipped, back.measurements[0].survey, back.locations[0].units], [0, [], survey, units]);
+      eq('pengaturan yang tidak dikenal dibuang', F.readUnits({ way: 'x', dist: 'cm' }), { dist: 'cm' });
+      log(!F.sameLocation(data.locations.K, { method: 'current-meter', values: {} }), 'pengaturan berbeda terlihat saat impor');
+    }
     async function testPoints(methods) {
       const F = KDFiles, known = { ...methods, 'pelampung@1.0': methods.pelampung, 'current-meter@1.0': methods['current-meter'] };
       const row = (id, m, survey) => { const q = F.run(methods[m], {}, survey); return { id, t: new Date(2026, 11, 24, 9, 0, 0).toISOString(), loc: 'K1', m, ver: '1.0', in: {}, survey, Q: q.Q, ls: q.litersPerSecond, note: q.flowType, warn: q.warnings, read: 'manual', photo: null }; };
@@ -704,6 +729,7 @@
         await testSurvey(methods);
         await testFloat(methods);
         await testPoints(methods);
+        await testEdges(methods);
       } catch (e) { log(false, 'berhenti: ' + e.message); }
       await wipe();
       const h = document.createElement('h1');

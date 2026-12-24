@@ -54,9 +54,16 @@
     { id: 'size', label: 'Dimensi bangunan', options: ['cm', 'm'] },
     { id: 'q', label: 'Debit', options: ['l/s', 'm³/s'] }
   ];
+  // pengaturan current meter per lokasi, disimpan bersama satuannya. edge: kecepatan di tepi yang berdinding tegak, lihat edgeSpeed
+  var SURVEY_SET = [
+    { id: 'way', label: 'Cara hitung', options: ['Mid-section', 'Mean-section'] },
+    { id: 'edge', label: 'Kecepatan di tepi tegak', options: ['Anggap 0', 'Dinding kasar', 'Dinding halus', 'Diketik'] },
+    { id: 'dist', label: 'Jarak & kedalaman', options: ['m', 'cm'] },
+    { id: 'speed', label: 'Isi kecepatan', options: ['m/s', 'Putaran'] }
+  ];
   function readUnits(u) {
     var o = {};
-    UNITS.forEach(function (x) { if (u && x.options.indexOf(u[x.id]) > 0) o[x.id] = u[x.id]; });
+    UNITS.concat(SURVEY_SET).forEach(function (x) { if (u && x.options.indexOf(u[x.id]) > 0) o[x.id] = u[x.id]; });
     return Object.keys(o).length ? o : undefined;
   }
   // h0 = bacaan peilschaal, jadi ikut satuan tinggi air
@@ -72,7 +79,8 @@
     return String(parseFloat((up ? n * up : n / down).toPrecision(12)));
   }
   function unitsText(units) {
-    return UNITS.map(function (x) { return x.label.toLowerCase() + ' ' + (units && units[x.id] || x.options[0]); }).join(', ');
+    return UNITS.map(function (x) { return x.label.toLowerCase() + ' ' + (units && units[x.id] || x.options[0]); })
+      .concat(SURVEY_SET.filter(function (x) { return units && units[x.id]; }).map(function (x) { return x.label.toLowerCase() + ' ' + units[x.id]; })).join(', ');
   }
 
   // Bacaan disimpan apa adanya; yang masuk rumus = (bacaan − titik nol) ÷ √(1 + m²),
@@ -202,8 +210,8 @@
     return problem || few || { table: table };
   }
   // ----- metode kecepatan–luas (current meter dan pelampung): isiannya daftar titik, selalu m, m/s, dan detik, disimpan sebagai teks angka
-  // { way: 'mid' | 'mean', tool?, meter?: { min?, ranges: [{ to?, a, b }] }, pts: [{ x, d, v? }] }; tool = nama alat
-  //   pts pertama dan terakhir = tepi air, kecepatannya 0. x = jarak dari tepi, d = kedalaman.
+  // { way: 'mid' | 'mean', tool?, meter?: { min?, ranges: [{ to?, a, b }] }, pts: [{ x, d, v?, e? }] }; tool = nama alat
+  //   pts pertama dan terakhir = tepi air, kecepatannya 0 kecuali ada e = { v } atau { m }, lihat edgeSpeed. x = jarak dari tepi, d = kedalaman.
   //   v = { d2, d6, d8 }: bacaan di 0,2d / 0,6d / 0,8d, masing-masing [kecepatan] atau [putaran, detik]; tanpa v = titik profil.
   //   meter: v = a·n + b untuk n (putaran per detik) sampai to; min = n terkecil yang masih berlaku
   var MAX_POINTS = 100, WAYS = { mid: 'Mid-section', mean: 'Mean-section' };
@@ -250,13 +258,23 @@
       return { to: p, area: area, q: area * p.v };
     });
   }
+  // tepi berdinding tegak (kedalaman lebih dari 0): e.v = kecepatan di dinding, diketik; atau e.m = pangkat ISO 748:2021 rumus 3 dan 4,
+  // rata-rata dari dinding ke titik terdekat = m / (m + 1) × kecepatan titik itu (4 kasar, 10 halus), hanya di mean-section
+  function edgeSpeed(p, e, way) {
+    p.v = 0;
+    if (!e || !(p.d > 0)) return true;
+    if (e.v !== undefined) return (p.v = num(e.v)) >= 0;
+    if (way !== 'mean') return true;
+    p.k = num(e.m) / (num(e.m) + 1);
+    return num(e.m) > 0;
+  }
   // luas di antara dua titik ukur (melewati titik profil) × rata-rata kecepatannya
   function meanSection(list) {
     var parts = [], area = 0, from = list[0];
     for (var i = 1; i < list.length; i++) {
       area += (list[i].x - list[i - 1].x) * (list[i].d + list[i - 1].d) / 2;
       if (list[i].v === undefined) continue;
-      parts.push({ from: from, to: list[i], area: area, q: area * (from.v + list[i].v) / 2 });
+      parts.push({ from: from, to: list[i], area: area, q: area * (from.k ? from.k * list[i].v : list[i].k ? list[i].k * from.v : (from.v + list[i].v) / 2) });
       area = 0;
       from = list[i];
     }
@@ -287,7 +305,11 @@
     for (var i = 0; i <= last; i++) {
       var v = s.pts[i].v, p = list[i];
       p.i = i;
-      if (!v) { if (i === 0 || i === last) p.v = 0; else unused++; continue; }
+      if (!v) {
+        if (i && i < last) unused++;
+        else if (!edgeSpeed(p, s.pts[i].e, s.way)) return refuse(name(i) + ': isi kecepatan di tepi, tidak boleh minus.', i);
+        continue;
+      }
       if (i === 0 || i === last) return refuse(name(i) + ': kecepatan di tepi dianggap 0, tidak diisi.', i);
       if (!(p.d > 0)) return refuse(name(i) + ' (' + short(p.x) + ' m): kedalaman titik ukur harus lebih dari 0.', i);
       if (!needMeter && Object.keys(v).some(function (id) { return v[id].length > 1; })) {
@@ -317,7 +339,13 @@
     if (shallow.length) warnings.push('Kedalaman kurang dari 0,75 m sebaiknya diukur di 0,6d: titik ' + places(shallow) + '.');
     if (odd.length) warnings.push('Putaran di luar rentang rumus alat: ' + odd.slice(0, 4).map(function (n) { return short(n, 3); }).join('; ') + ' putaran/detik.');
     if (unused && s.way !== 'mean') warnings.push(unused + ' titik profil tidak dipakai di mid-section.');
-    return surveyResult(Q, area, WAYS[s.way] + ', ' + measured + ' titik ukur', warnings, parts, list);
+    return surveyResult(Q, area, WAYS[s.way] + ', ' + measured + ' titik ukur' + edgeText(s, list), warnings, parts, list);
+  }
+  function edgeText(s, list) {
+    var last = list.length - 1, texts = [0, last].map(function (i) {
+      return list[i].k ? 'dinding m = ' + short(num(s.pts[i].e.m)) + ' (ISO 748)' : list[i].v ? 'v ' + short(list[i].v, 3) + ' m/s' : '0';
+    });
+    return texts[0] === '0' && texts[1] === '0' ? '' : ', tepi awal ' + texts[0] + ', tepi akhir ' + texts[1];
   }
   function surveyResult(Q, area, text, warnings, parts, list) {
     var speed = area ? Q / area : 0;
@@ -381,6 +409,7 @@
     }
     out.pts = listOf(s.pts, MAX_POINTS, function (p) {
       var o = readPoint(p);
+      if (p.e) o.e = p.e.v !== undefined ? { v: need(p.e.v) } : { m: need(p.e.m) };
       if (p.v) {
         o.v = {};
         ['d2', 'd6', 'd8'].forEach(function (id) { if (p.v[id]) o.v[id] = listOf(p.v[id], 2, need); });
@@ -585,7 +614,7 @@
         return ['0.' + id[1] + 'd', turns ? num(c[0]) : '', turns ? num(c[1]) : '', fine(pointSpeed(c, s.meter, []))];
       });
       out = out.concat(readingRows([edge ? 'tepi' : v ? 'titik' : 'profil', v ? ++n : '', p.x, p.d], readings,
-        partCells(p.v, res.parts.filter(function (part) { return part.to === p; })[0])));
+        partCells(p.k ? undefined : p.v, res.parts.filter(function (part) { return part.to === p; })[0])));
     });
     return out;
   }
@@ -1129,7 +1158,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
-    units: UNITS, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
+    units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

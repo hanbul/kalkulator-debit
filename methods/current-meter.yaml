@@ -6,7 +6,14 @@ name: Current meter
 description: >
   Penampang dibagi menjadi beberapa bagian. Di setiap titik ukur diisi jarak
   dari tepi, kedalaman, dan kecepatan. Debit = jumlah dari luas × kecepatan
-  semua bagian. Kecepatan di kedua tepi air dianggap 0.
+  semua bagian. Kecepatan di tepi air dianggap 0, kecuali diatur lain.
+
+
+  Tepi berdinding tegak: di dekat dinding, kecepatan tidak turun lurus menuju 0.
+  Menurut ISO 748, rata-rata dari dinding ke titik terdekat = m ÷ (m + 1) ×
+  kecepatan titik itu: 0,80 untuk dinding kasar (m = 4) dan 0,91 untuk dinding
+  halus (m = 10). Pendekatan ini hanya dipakai di mean-section dan hanya bila
+  kedalaman di tepi lebih dari 0. Kecepatan di dinding juga bisa diketik.
 
 
   Mid-section (SNI 8066): setiap titik mewakili setengah jarak ke titik di kiri
@@ -27,7 +34,7 @@ description: >
 
 
   Atur jarak titik supaya tidak ada bagian yang memuat lebih dari 1/5 debit.
-reference: "SNI 8066:2015, Tata cara pengukuran debit aliran sungai dan saluran terbuka menggunakan alat ukur arus dan pelampung (mid-section, letak titik, batas 1/5). Mean-section: USBR, Water Measurement Manual, bab 10 pasal 14, simple average method, https://www.usbr.gov/tsc/techreferences/mands/wmm/chap10_14.html"
+reference: "SNI 8066:2015, Tata cara pengukuran debit aliran sungai dan saluran terbuka menggunakan alat ukur arus dan pelampung (mid-section, letak titik, batas 1/5). Mean-section: USBR, Water Measurement Manual, bab 10 pasal 14, simple average method, https://www.usbr.gov/tsc/techreferences/mands/wmm/chap10_14.html. Kecepatan di dekat dinding: ISO 748:2021, rumus 3 dan 4"
 
 survey: meter  # isian berupa daftar titik ukur
 
