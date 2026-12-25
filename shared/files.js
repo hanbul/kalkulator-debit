@@ -400,8 +400,11 @@
   function packSurvey(method, s) {
     var res = method && method.survey ? SURVEYS[method.survey].run(s) : { ok: false };
     return res.ok ? SURVEYS[method.survey].pack(s) + '|luas_m2=' + res.area.toFixed(4) + '|v_m/s=' + res.speed.toFixed(4) +
-      (s.wl && s.wl.a !== undefined ? '|muka_air_awal_m=' + s.wl.a : '') + (s.wl && s.wl.z !== undefined ? '|muka_air_akhir_m=' + s.wl.z : '') : '';
+      (s.wl && s.wl.a !== undefined ? '|muka_air_awal_m=' + s.wl.a : '') + (s.wl && s.wl.z !== undefined ? '|muka_air_akhir_m=' + s.wl.z : '') +
+      (s.start ? '|jam_mulai=' + s.start : '') + (s.sky ? '|cuaca=' + s.sky.toLowerCase() : '') : '';
   }
+  // untuk laporan (SNI 8066:2015 pasal 11), tidak mengubah debit: start = jam mulai 'HH:MM', sky = cuaca
+  var SKIES = ['Cerah', 'Berawan', 'Hujan'];
 
   // dari cadangan: hanya bentuk yang dikenal dan angka yang sah; null bila ada yang salah
   function strict(read) {
@@ -412,6 +415,8 @@
           out.wl = {};
           ['a', 'z'].forEach(function (id) { if (s.wl[id] !== undefined) out.wl[id] = need(s.wl[id]); });
         }
+        if (out && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.start)) out.start = s.start;
+        if (out && SKIES.indexOf(s.sky) >= 0) out.sky = s.sky;
         return out;
       } catch (e) { return null; }
     };
@@ -1265,7 +1270,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
-    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, floatK: FLOAT_K, floatGuide: floatGuide, sectionArea: sectionArea, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
+    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, skies: SKIES, floatK: FLOAT_K, floatGuide: floatGuide, sectionArea: sectionArea, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

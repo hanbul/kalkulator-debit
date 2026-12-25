@@ -64,7 +64,7 @@
     textarea.field { display: block; height: 84px; padding: 8px 10px; line-height: 1.3; font-family: inherit; resize: none; }
     .memo { white-space: pre-line; overflow-wrap: anywhere; }
     /* Safari iPhone: tanpa ini isian tanggal melebar keluar layar */
-    input[type="date"], input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
+    input[type="date"], input[type="datetime-local"], input[type="time"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
     input::-webkit-date-and-time-value { text-align: left; }
     .unit { font-size: 17px; }
     .section-label { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -96,6 +96,8 @@
     .point.invalid { background: #fdecee; box-shadow: inset 4px 0 #c62828; }
     .point:not(.head):active { background: #e8eaf6; }
     .turns { display: grid; grid-template-columns: minmax(0, 1fr) 88px 88px; gap: 10px; align-items: end; }
+    .turns.start { grid-template-columns: minmax(0, 1fr) 84px 126px; }
+    .start [type="time"] { font-size: 16px; padding: 0 8px; }
     .grid { display: grid; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
     .grid.cols3 { grid-template-columns: 24px 1fr 1fr; }
     .grid .hint { margin: 0; }
@@ -1333,6 +1335,8 @@
       // daftar titik ukur di detail catatan
       function surveyLines(method, s, line) {
         if (!method || !method.survey) return;
+        if (s.start) line('Jam mulai', s.start);
+        if (s.sky) line('Cuaca', s.sky);
         if (s.wl) line('Muka air acuan mulai; selesai', [s.wl.a, s.wl.z].map(function (v) { return v === undefined ? '–' : showNum(v) + '\u00a0m'; }).join('; '));
         if (method.survey === 'float') {
           line('Koefisien k', showNum(s.k));
@@ -2604,10 +2608,20 @@
         // muka air acuan, sama untuk semua metode kecepatan–luas; ikut di draf. Satuannya sama dengan jarak dan kedalaman, disimpan dalam m
         function dist() { return ed.state.dist || 'm'; }
         function levelText(v) { return showNum(KDFiles.convert(String(v), 'm', dist())) + ' ' + dist(); }
-        function blank() { return Object.assign(ed.blank(), { wl: { a: '', z: '' }, memo: '' }); }
-        function isBlank() { return ed.isBlank() && !ed.state.wl.a && !ed.state.wl.z && !ed.state.memo; }
+        function blank() { return Object.assign(ed.blank(), { wl: { a: '', z: '' }, memo: '', sky: '' }); } // start (jam mulai) belum ada: diisi saat isian pertama
+        function isBlank() { return ed.isBlank() && !ed.state.wl.a && !ed.state.wl.z && !ed.state.memo && !ed.state.sky; }
         function memoText() { return (ed.state.memo || '').trim(); }
         function drawMemo(form) {
+          var line = form.appendChild(el('label', 'unit-row')), pick = el('select', 'field unit-pick');
+          pick.id = 'survey-sky';
+          [''].concat(KDFiles.skies).forEach(function (t) { pick.appendChild(el('option', '', t || '–')).value = t; });
+          pick.value = ed.state.sky || '';
+          line.appendChild(el('span', 'label', 'Cuaca (boleh kosong)'));
+          line.appendChild(pick);
+          pick.addEventListener('change', function () {
+            ed.state.sky = pick.value;
+            changed();
+          });
           var label = form.appendChild(el('label', '')), input = el('textarea', 'field wide');
           input.id = 'survey-memo';
           input.maxLength = 500;
@@ -2619,16 +2633,31 @@
             changed();
           });
         }
-        function drawLevels(form) {
-          [['a', 'Muka air acuan saat mulai'], ['z', 'Muka air acuan saat selesai']].forEach(function (w) {
-            var input = numberInput('level-' + w[0], ed.state.wl[w[0]]);
+        function levelInput(id) {
+          var input = numberInput('level-' + id, ed.state.wl[id]);
+          input.classList.toggle('invalid', readNum(input.value) === null);
+          input.addEventListener('input', function () {
+            ed.state.wl[id] = input.value.trim();
             input.classList.toggle('invalid', readNum(input.value) === null);
-            input.addEventListener('input', function () {
-              ed.state.wl[w[0]] = input.value.trim();
-              input.classList.toggle('invalid', readNum(input.value) === null);
-              changed();
-            });
-            form.appendChild(row({ label: w[1] }, input, '', dist()));
+            changed();
+          });
+          return input;
+        }
+        // dibaca paling awal, jadi di atas daftar titik
+        function drawStart(form) {
+          var line = form.appendChild(el('div', 'turns start')), clock = el('input', 'field wide');
+          clock.type = 'time';
+          clock.id = 'survey-start';
+          clock.value = ed.state.start || '';
+          clock.addEventListener('input', function () {
+            ed.state.start = clock.value;
+            changed();
+          });
+          line.appendChild(el('span', 'label', 'Muka air acuan')).appendChild(el('span', 'hint', 'saat mulai'));
+          [[dist(), levelInput('a')], ['jam mulai', clock]].forEach(function (c) {
+            var cell = line.appendChild(el('label', ''));
+            cell.appendChild(el('span', 'hint', c[0]));
+            cell.appendChild(c[1]);
           });
         }
         // wajib saat mencatat; catatan lama yang dulu tanpa muka air tetap bisa dikoreksi
@@ -2642,7 +2671,9 @@
           var levels = r.survey.wl || {};
           ed.state.wl = { a: showNum(levels.a || ''), z: showNum(levels.z || '') };
           ed.state.memo = r.memo || '';
-        } else if (draft) ed.state = draft.state;
+          ed.state.start = r.survey.start || '';
+          ed.state.sky = r.survey.sky || '';
+        } else if (draft) ed.state = Object.assign({ start: '' }, draft.state); // draf sebelum v3.64 tidak punya jam mulai
         if (!r && ed.apply) {
           var set = locName ? units : storageGet('kd-survey-set') || {};
           ed.apply(set);
@@ -2687,6 +2718,8 @@
         function recalc() {
           survey = ed.survey();
           var wl = ed.state.wl;
+          if (ed.state.start) survey.start = ed.state.start;
+          if (ed.state.sky) survey.sky = ed.state.sky;
           if (wl.a || wl.z) survey.wl = {};
           ['a', 'z'].forEach(function (id) { if (wl[id]) survey.wl[id] = readNum(KDFiles.convert(wl[id], dist(), 'm')) || wl[id]; });
           res = KDFiles.run(method, {}, survey);
@@ -2704,6 +2737,10 @@
         function changed(redraw) {
           if (undo) endUndo();
           badAt = undefined;
+          if (ed.state.start === undefined && !isBlank()) {
+            ed.state.start = KDFiles.localTime(new Date()).slice(11, 16);
+            if ($('survey-start')) $('survey-start').value = ed.state.start;
+          }
           saveDraft();
           recalc();
           if (redraw) drawList(); else if (view) buttons(); else drawNotes();
@@ -2726,8 +2763,9 @@
               location.href = '?record=' + encodeURIComponent(last.id) + '&from=' + encodeURIComponent(location.search);
             }));
           }
+          drawStart(form);
           ed.drawList(form, openPoint, badAt, res);
-          drawLevels(form);
+          form.appendChild(row({ label: 'Muka air acuan saat selesai' }, levelInput('z'), '', dist()));
           drawMemo(form);
           notes = form.appendChild(el('div', 'notes'));
           drawNotes();
@@ -2844,15 +2882,18 @@
             notify('Catatan gagal dibatalkan. Coba lagi.', 'error', 'Batalkan', cancelRecord);
           }).then(function () { busy = false; });
         }
-        // catatan lapangan diubah setelah dicatat: ditambahkan ke catatan itu, bukan menjadi pengukuran baru
-        function addMemo() {
-          var entry = Object.assign({}, recorded.entry);
+        // yang tidak mengubah debit: jam mulai, cuaca, catatan lapangan
+        function extras() { return JSON.stringify([ed.state.start || '', ed.state.sky || '', memoText()]); }
+        // diubah setelah dicatat: ditambahkan ke catatan itu, bukan menjadi pengukuran baru
+        function addExtras() {
+          var entry = Object.assign({}, recorded.entry, { survey: survey }), now = extras();
           if (memoText()) entry.memo = memoText(); else delete entry.memo;
           busy = true;
           KDStore.updateMeasurement(entry).then(function () {
             recorded.entry = o.previous = entry;
+            recorded.extras = now;
             saveDraft(true);
-            notify('Catatan lapangan disimpan di pengukuran yang sudah tercatat.', 'ok', 'Batalkan', cancelRecord);
+            notify('Perubahan disimpan di pengukuran yang sudah tercatat.', 'ok', 'Batalkan', cancelRecord);
           }, function (e) { notify('GAGAL disimpan: ' + saveError(e) + '.', 'error'); }).then(function () { busy = false; });
         }
         $('primaryBtn').addEventListener('click', function () {
@@ -2879,13 +2920,13 @@
           };
           if (memoText()) entry.memo = memoText();
           if (r) return saveRecord(entry);
-          var sig = JSON.stringify(survey);
-          if (recorded && recorded.sig === sig && (recorded.entry.memo || '') !== memoText()) return addMemo();
+          var sig = JSON.stringify(Object.assign({}, survey, { start: undefined, sky: undefined })), extra = extras();
+          if (recorded && recorded.sig === sig && recorded.extras !== extra) return addExtras();
           if (recorded && recorded.sig === sig) return notify('Pengukuran ini sudah tercatat.', 'warn', 'Batalkan', cancelRecord);
           if (settings.by) entry.by = settings.by;
           busy = true;
           KDStore.addMeasurement(entry).then(function () {
-            recorded = { sig: sig, id: entry.id, entry: entry, before: o.previous };
+            recorded = { sig: sig, extras: extra, id: entry.id, entry: entry, before: o.previous };
             o.previous = entry; // penampangnya langsung bisa disalin
             saveDraft(true);
             siblingStrip(o.locs, points, locName, units);
@@ -3628,8 +3669,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.63',
+        version: 'v3.64',
         notes: [
+          'Current meter dan pelampung: muka air acuan saat mulai pindah ke atas, karena dibaca paling awal. Jam mulai terisi sendiri saat isian pertama dan bisa diubah, dan cuaca bisa dipilih di bawah. Keduanya ikut di riwayat, Excel, CSV, dan cadangan',
           'Pelampung: tabel koefisien k dari USBR bisa dibuka di bawah isian k. Baris yang sesuai kedalaman penampang ditandai dan nilainya bisa langsung dipakai. Ada peringatan bila k berbeda lebih dari 10% dari tabel itu, dan bila penampangnya baru satu',
           'Current meter dan pelampung: ada peringatan bila tepi punya kedalaman (dinding tegak) tetapi kecepatannya dianggap 0, karena debitnya cenderung terlalu kecil. Di current meter, pilihan dinding kasar dan halus sekarang juga berlaku di mid-section; dulu pilihan itu diabaikan',
           'Pesan yang panjang di bagian bawah layar tampil mulai dari baris pertamanya',

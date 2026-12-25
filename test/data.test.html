@@ -795,6 +795,12 @@
       log(!level({ a: 'x' }).ok, 'muka air bukan angka ditolak');
       eq('muka air tidak mengubah Q', level({ a: '1' }).Q, mean.Q);
       log(F.logCsv([mean], known, {}).includes('|muka_air_awal_m=1.2|muka_air_akhir_m=1.25;'), 'CSV: muka air');
+      mid.survey = { ...mid.survey, start: '08:05', sky: 'Hujan' };
+      float.survey = { ...float.survey, start: '23:59', sky: 'Cerah' };
+      log(F.logCsv([mid], known, {}).includes('|jam_mulai=08:05|cuaca=hujan;'), 'CSV: jam mulai dan cuaca');
+      eq('jam mulai dan cuaca tidak mengubah Q', F.run(methods['current-meter'], {}, mid.survey).Q, mid.Q);
+      const odd = { ...mid, id: 'odd', survey: { ...mid.survey, start: '25:00', sky: 'x' } }, { start, sky, ...plain } = mid.survey;
+      eq('cadangan: jam dan cuaca yang tidak dikenal dibuang', (b => [b.skipped, b.measurements[0].survey])(await F.readBackup(new Uint8Array(await (await F.backup({ locations: {}, measurements: [odd], photos: [], tables: {}, own: [] }, known, {})).arrayBuffer()), known, {})), [[], plain]);
       const back = await F.readBackup(new Uint8Array(await (await F.backup({ locations: {}, measurements: [mean, mid, float], photos: [], tables: {}, own: [] }, known, {})).arrayBuffer()), known, {});
       eq('cadangan dengan muka air utuh', [back.different, back.skipped, back.measurements.map(r => r.survey)], [0, [], [mean.survey, mid.survey, float.survey]]);
     }
