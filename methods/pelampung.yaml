@@ -15,6 +15,13 @@ description: >
   dan kedalaman yang diisi di penampang.
 
 
+  Tepi berdinding tegak: di dekat dinding, kecepatan tidak turun lurus menuju 0.
+  Bila dipilih di titik tepi, rata-rata dari dinding ke lintasan terdekat =
+  m ÷ (m + 1) × kecepatan lintasan itu (ISO 748): 0,80 untuk dinding kasar
+  (m = 4) dan 0,91 untuk dinding halus (m = 10). Hanya berlaku bila kedalaman di
+  tepi lebih dari 0.
+
+
   Penampang bisa lebih dari satu, misalnya di hulu dan hilir lintasan seperti
   di SNI 8066. Debit dihitung untuk setiap penampang lalu dirata-rata; ini sama
   dengan merata-rata luas setiap bagian. Semua jarak diukur dari tepi yang sama.
@@ -31,7 +38,7 @@ description: >
   SNI 8066 meminta paling sedikit 3 lintasan, 2 kali per lintasan, dan ruas
   lurus paling sedikit 3 × lebar aliran atau waktu tempuh paling sedikit 40
   detik.
-reference: "SNI 8066:2015, Tata cara pengukuran debit aliran sungai dan saluran terbuka menggunakan alat ukur arus dan pelampung (pasal 8.3.2, rumus 13 dan 14, Tabel B.3). Nilai k saluran dangkal: USBR, Water Measurement Manual, Tabel 13-1, https://www.usbr.gov/tsc/techreferences/mands/wmm/chap13_10.html"
+reference: "SNI 8066:2015, Tata cara pengukuran debit aliran sungai dan saluran terbuka menggunakan alat ukur arus dan pelampung (pasal 8.3.2, rumus 13 dan 14, Tabel B.3). Nilai k saluran dangkal: USBR, Water Measurement Manual, Tabel 13-1, https://www.usbr.gov/tsc/techreferences/mands/wmm/chap13_10.html. Kecepatan di dekat dinding: ISO 748:2021, rumus 3 dan 4"
 
 survey: float  # isian berupa daftar titik penampang dan lintasan
 

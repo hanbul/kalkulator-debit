@@ -637,6 +637,13 @@
       eq('kurang dari 40 detik, lintasan 3 × lebar', go({ ...box, len: '12', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }).warnings, []);
       warn('k', { ...box, k: '1' }, 'di luar rentang');
       warn('ulangan jauh berbeda', { ...box, tracks: [tr(1, 40, 40), tr(2, 45, 450), tr(3, 40, 40)] }, 'lebih dari 20% dari rata-ratanya: lintasan 2.');
+      // tepi berdinding, hitung tangan: 1 × 0,8 × 0,4 (kasar) + 0,4 + 0,4 + 1 × 10/11 × 0,4 (halus)
+      const walls = { ...box, secs: [[{ x: '0', d: '1', e: { m: '4' } }, { x: '4', d: '1', e: { m: '10' } }]] };
+      near('dinding kasar dan halus', go(walls).Q, 0.32 + 0.8 + 4 / 11, 1e-12);
+      near('dinding di satu dari dua penampang', go({ ...box, secs: [walls.secs[0], box.secs[0]] }).Q, (0.32 + 0.8 + 4 / 11 + 1.2) / 2, 1e-12);
+      eq('dinding: kedalaman tepi 0 diabaikan', go({ ...vee, secs: [vee.secs[0].map((p, i) => i === 1 ? p : { ...p, e: { m: '4' } })] }).Q, go(vee).Q);
+      eq('dinding: keterangan', [go(walls).flowType.includes('dinding m = 4 dan 10 (ISO 748)'), go(box).flowType.includes('dinding'), go({ ...walls, tracks: box.tracks.slice(0, 2) }).warnings], [true, false, ['SNI 8066 meminta paling sedikit 3 lintasan, baru ada 2.']]);
+      near('skema: jumlah q tiap pias = Q', go({ ...box, secs: [box.secs[0], vee.secs[0]] }).secs.reduce((n, c) => n + c.parts.reduce((m, p) => m + p.q, 0), 0) / 2, both.Q, 1e-12);
       // USBR Tabel 13-1: 1 kaki 0,66; 3 kaki 0,70; 6 kaki 0,76; 9 kaki 0,77
       eq('petunjuk k', [0.2, 0.3048, 0.9144, 2.286, 7].map(d => +F.floatGuide([sec([0, d], [4, d])]).k.toFixed(6)), [0.66, 0.66, 0.7, 0.765, 0.8]);
       eq('petunjuk k: kedalaman rata-rata dua penampang', F.floatGuide([sec([0, 0], [2, 1], [4, 0]), sec([0, 1], [4, 1])]).depth, 0.75);
@@ -657,12 +664,12 @@
       no('waktu kosong', { ...box, tracks: [tr(2)] }, 'waktu tempuh');
       no('waktu nol', { ...box, tracks: [tr(2, 40, 0)] }, 'waktu tempuh');
 
-      const known = { ...methods, 'pelampung@1.0': M }, survey = { ...box, secs: [box.secs[0], vee.secs[0]], tracks: [box.tracks[0], tr(2, 38, 42, 39, 41, 40), box.tracks[2]] };
-      const r = { id: 'p1', t: '2026-12-24T03:00:00.000Z', loc: '', m: 'pelampung', ver: '1.0', in: {}, survey, Q: both.Q, ls: both.litersPerSecond, note: both.flowType, warn: [], read: 'manual', photo: null };
+      const known = { ...methods, 'pelampung@1.0': M }, survey = { ...box, secs: [walls.secs[0], vee.secs[0]], tracks: [box.tracks[0], tr(2, 38, 42, 39, 41, 40), box.tracks[2]] };
+      const kept = go(survey), r = { id: 'p1', t: '2026-12-24T03:00:00.000Z', loc: '', m: 'pelampung', ver: '1.0', in: {}, survey, Q: kept.Q, ls: kept.litersPerSecond, note: kept.flowType, warn: [], read: 'manual', photo: null };
       const zip = async () => new Uint8Array(await (await F.backup({ locations: {}, measurements: [r], photos: [], tables: {}, own: [] }, known, {})).arrayBuffer());
       const back = await F.readBackup(await zip(), known, {});
       eq('cadangan pelampung: utuh dan Q cocok', [back.different, back.unchecked, back.skipped, back.measurements[0].survey], [0, 0, [], survey]);
-      eq('CSV pelampung', F.logCsv([r], known, {}).split('\r\n')[1].split(';')[4], 'k=0.8|L_m=20|lintasan=3|penampang=2|luas_m2=' + both.area.toFixed(4) + '|v_m/s=' + both.speed.toFixed(4));
+      eq('CSV pelampung', F.logCsv([r], known, {}).split('\r\n')[1].split(';')[4], 'k=0.8|L_m=20|lintasan=3|penampang=2|luas_m2=' + kept.area.toFixed(4) + '|v_m/s=' + kept.speed.toFixed(4));
     }
 
     async function testEdges(methods) {
