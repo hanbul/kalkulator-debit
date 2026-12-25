@@ -380,6 +380,20 @@
       await fails('CSV pengukuran bukan CSV lokasi', async () => F.readLocations(enc(F.logCsv([rec()], methods, {})), methods), 'Baris judul');
     }
 
+    // contoh angka di panduan.html harus sama dengan hasil aplikasi, dan isiannya sama dengan yang tertulis
+    async function testGuide(methods) {
+      const page = new DOMParser().parseFromString(await fetch('../panduan.html', { cache: 'no-store' }).then(r => r.text()), 'text/html');
+      const list = [...page.querySelectorAll('[data-contoh]')];
+      eq('panduan: jumlah contoh', list.length, 5);
+      list.forEach((t, i) => {
+        const c = JSON.parse(t.dataset.contoh), r = F.run(methods[c.m], c.in, c.table), written = t.querySelector('[data-q]').textContent;
+        eq('panduan: contoh ' + (i + 1) + ' (' + c.m + ')', [r.ok, r.warnings.length, String(Math.round(r.litersPerSecond * 100) / 100).replace('.', ',')], [true, 0, written]);
+        const shown = [...t.querySelectorAll('tr:not(.total) td:last-child')].map(d => parseFloat(d.textContent.replace(',', '.')));
+        log(shown.every(n => Object.values(c.in).map(Number).includes(n)), 'panduan: isian contoh ' + (i + 1) + ' sama dengan yang dihitung');
+      });
+      eq('panduan: tautan di dalamnya ada', [...page.querySelectorAll('a[href^="#"]')].filter(a => !page.getElementById(a.getAttribute('href').slice(1))).length, 0);
+    }
+
     async function testTable(methods) {
       const hq = methods['tabel-hq'], two = methods['tabel-h1-h2'];
       const rows = text => text.split('\n').map((l, i) => ({ n: i + 1, cells: l.split(';') }));
@@ -819,6 +833,7 @@
         await testExport(methods);
         await testImport(methods);
         await testTable(methods);
+        await testGuide(methods);
         await testSurvey(methods);
         await testFloat(methods);
         await testPoints(methods);

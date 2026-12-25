@@ -599,6 +599,15 @@
         return $('menuBody');
       }
 
+      // tautan ke panduan.html; tombol kembali di sana membuka layar ini lagi
+      function guideLink(part) {
+        var a = el('a', 'action secondary', 'Cara mengisi');
+        a.href = './panduan.html?dari=' + encodeURIComponent(location.search) + '#' + part;
+        return a;
+      }
+      // metode yang sudah punya bagian di panduan.html
+      var GUIDE = { 'pintu-sorong': 'pintu-sorong', 'ambang-lebar': 'ambang-lebar', 'tabel-hq': 'tabel', 'tabel-h1-h2': 'tabel' };
+
       // ----- tiga tab utama
       function useTabs(current) {
         useFixedLayout();
@@ -1057,6 +1066,7 @@
         box.appendChild(el('a', 'action', 'Tambah lokasi')).href = '?new=1';
         box.appendChild(el('a', 'action secondary', 'Daftar alat')).href = '?alat=1';
         box.appendChild(el('a', 'action secondary', 'Setelan')).href = '?settings=1';
+        box.appendChild(guideLink('umum'));
         var showRow = box.appendChild(el('label', ''));
         showRow.appendChild(el('span', 'label', 'Debit di daftar'));
         var pick = showRow.appendChild(el('select', 'field wide'));
@@ -1855,6 +1865,7 @@
             location.href = '?new=1&from=' + encodeURIComponent(method.id);
           }));
         }
+        if (GUIDE[method.id]) $('menuBody').appendChild(guideLink(GUIDE[method.id]));
         $('menuBody').appendChild(button('action secondary', 'Informasi metode', function () {
           closeDialog($('menuDialog'));
           showInfo(method);
@@ -3846,8 +3857,9 @@
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       // satu catatan satu baris: dibaca juga oleh jendela pembaruan di versi yang masih terpasang (loadNotes)
       var CHANGELOG = {
-        version: 'v3.66',
+        version: 'v3.67',
         notes: [
+          'Cara mengisi: panduan dengan gambar dan contoh angka untuk pintu sorong, ambang lebar, dan tabel debit, di menu ⋮ beranda dan layar ukur. Bisa dibuka tanpa sinyal dan dicetak',
           'Khusus penguji: Mode uji di Setelan memunculkan tombol Usul di setiap layar, untuk mengirim usul perbaikan beserta gambar, isian, dan hasil di layar itu ke pengelola. Tanpa sinyal, usulan disimpan dan dikirim kemudian. Pengguna biasa tidak melihat tombolnya',
           'Jendela pembaruan menampilkan perubahan di versi yang baru, bukan versi yang sudah terpasang',
           'Current meter dan pelampung: muka air acuan saat mulai pindah ke atas, karena dibaca paling awal. Jam mulai terisi sendiri saat isian pertama dan bisa diubah, dan cuaca bisa dipilih di bawah. Keduanya ikut di riwayat, Excel, CSV, dan cadangan',

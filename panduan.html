@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Cara mengisi · Kalkulator Debit</title>
+  <meta name="theme-color" content="#3f51b5" />
+  <link rel="icon" href="./assets/icon-192.png" />
+  <!-- Satu halaman untuk layar dan cetak. Tabel ber-data-contoh dihitung ulang di test/data.test.html:
+       bila isian atau hasilnya diubah, jalankan tes itu. -->
+  <style>
+    :root { --bg: #efefef; --text: #111; --muted: #555; --line: #9e9e9e; --accent: #3f51b5; --water: #cfe3f7; --water-line: #1565c0; --solid: #8d8d8d; }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 72px; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 Arial, Helvetica, sans-serif; }
+    header { position: sticky; top: 0; z-index: 1; background: var(--accent); color: #fff; padding: max(8px, env(safe-area-inset-top)) 6px 8px; min-height: 60px; display: flex; align-items: center; gap: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+    header a, header button { flex: 0 0 auto; min-width: 48px; min-height: 48px; border: 0; background: none; color: #fff; font: inherit; display: flex; align-items: center; justify-content: center; padding: 0 10px; cursor: pointer; }
+    header svg { width: 26px; height: 26px; }
+    h1 { flex: 1; margin: 0; font-size: 20px; }
+    main { max-width: 640px; margin: 0 auto; padding: 12px 12px 48px; }
+    section, nav { background: #fff; border-radius: 10px; padding: 4px 16px 16px; margin-bottom: 14px; }
+    nav a { display: flex; align-items: center; min-height: 48px; color: var(--accent); border-top: 1px solid #ddd; }
+    nav h2 + a { border-top: 0; }
+    h2 { font-size: 21px; margin: 14px 0 6px; }
+    h3 { font-size: 17px; margin: 20px 0 4px; }
+    p { margin: 6px 0; }
+    ol, ul { margin: 6px 0; padding-left: 24px; }
+    li { margin: 5px 0; }
+    svg.sketch { display: block; width: 100%; max-width: 440px; margin: 10px auto; }
+    .sketch text { font: 14px Arial, Helvetica, sans-serif; fill: #111; }
+    .sketch .water { fill: var(--water); }
+    .sketch .surface { fill: none; stroke: var(--water-line); stroke-width: 2; }
+    .sketch .solid { fill: var(--solid); }
+    .sketch .dim { fill: none; stroke: #111; stroke-width: 1.3; }
+    .sketch .gauge { fill: #fff; stroke: #111; stroke-width: 1.3; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+    th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; font-size: 16px; }
+    td:last-child { white-space: nowrap; }
+    .num td, .num th { text-align: right; }
+    .total td { font-weight: bold; background: #eef0fa; }
+    .care { border-left: 4px solid #b26a00; background: #fff6e5; padding: 8px 12px; margin: 10px 0; }
+    @media print {
+      body { background: #fff; font-size: 10.5pt; line-height: 1.35; }
+      header { position: static; background: none; color: #111; box-shadow: none; padding: 0; min-height: 0; }
+      header a, header button, nav { display: none; }
+      main { max-width: none; padding: 0; }
+      section { padding: 0; margin: 0 0 12pt; break-before: page; }
+      #umum, #peilschaal { break-before: auto; }
+      table { max-width: 12cm; }
+      th, td { font-size: 10pt; padding: 3px 8px; }
+      h3 { margin-top: 12px; }
+      li { margin: 2px 0; }
+      svg.sketch, table, .care { break-inside: avoid; }
+      h2, h3 { break-after: avoid; }
+      svg.sketch { max-width: 8.5cm; margin: 4px 0; }
+      .water, .solid, .care, .total td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"></path></marker>
+  </defs></svg>
+  <header>
+    <a id="back" href="./index.html" aria-label="Kembali ke aplikasi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
+    <h1>Cara mengisi</h1>
+    <button id="print" type="button">Cetak</button>
+  </header>
+  <main>
+    <nav aria-label="Daftar isi">
+      <h2>Daftar isi</h2>
+      <a href="#umum">Langkah umum</a>
+      <a href="#peilschaal">Peilschaal: titik nol dan kemiringan</a>
+      <a href="#pintu-sorong">Pintu sorong</a>
+      <a href="#ambang-lebar">Ambang lebar</a>
+      <a href="#tabel">Tabel debit</a>
+    </nav>
+
+    <section id="umum">
+      <h2>Langkah umum</h2>
+      <h3>Sekali saja: simpan lokasi</h3>
+      <ol>
+        <li>Di tab <b>Lokasi</b>, ketuk <b>⋮</b>, lalu <b>Tambah lokasi</b>.</li>
+        <li>Isi <b>Nama lokasi</b>, misalnya BMK1.</li>
+        <li>Bila bangunan itu punya beberapa pintu atau ambang, isi <b>Kode sub-lokasi</b>, misalnya <i>ka, ki, tg</i>. Bila hanya satu, kosongkan.</li>
+        <li>Pilih <b>Metode</b> yang sesuai dengan bangunannya.</li>
+        <li>Isi dimensi bangunan. Periksa satuannya: cm atau m.</li>
+        <li>Bila perlu, isi <b>Koreksi peilschaal</b> dan <b>Batas wajar bacaan tinggi air</b>.</li>
+        <li>Tekan <b>Simpan</b>.</li>
+      </ol>
+      <h3>Setiap mengukur</h3>
+      <ol>
+        <li>Buka lokasinya di tab <b>Lokasi</b>.</li>
+        <li>Isi bacaan hari ini. Debit langsung muncul di atas. Koma dan titik sama-sama boleh: 12,5 atau 12.5.</li>
+        <li>Baca pesan di bawah isian. Bila ada peringatan, periksa lagi bacaannya.</li>
+        <li>Tekan <b>Catat</b>. Bila salah, tekan <b>Batalkan</b>.</li>
+      </ol>
+      <p>Hanya ingin menghitung tanpa menyimpan lokasi? Pakai tab <b>Hitung cepat</b>.</p>
+      <div class="care"><b>Data hanya ada di ponsel ini.</b> Buat cadangan secara rutin: tab <b>Data</b>, lalu <b>Buat cadangan</b>. Simpan berkasnya di tempat lain.</div>
+    </section>
+
+    <section id="peilschaal">
+      <h2>Peilschaal: titik nol dan kemiringan</h2>
+      <p>Isi bagian ini hanya bila angka di peilschaal tidak sama dengan tinggi air yang diminta metode. Isinya sekali saja, di formulir lokasi. Saat mengukur, ketik angka yang terbaca apa adanya.</p>
+      <svg class="sketch" viewBox="0 0 340 190" role="img" aria-label="Kiri: peilschaal tegak yang angka nolnya di bawah lantai acuan. Kanan: peilschaal miring di lereng 1 banding m.">
+        <rect class="water" x="10" y="50" width="140" height="90"></rect><path class="surface" d="M10 50H150"></path>
+        <rect class="solid" x="10" y="140" width="140" height="8"></rect>
+        <rect class="gauge" x="60" y="30" width="14" height="132"></rect>
+        <path class="dim" d="M60 50h8M60 80h8M60 110h8M60 140h8M60 162h8"></path>
+        <text x="80" y="45">terbaca 102</text><text x="80" y="134">terbaca 5</text><text x="80" y="165">angka 0</text>
+        <path class="water" d="M200 60H330V150H200z"></path><path class="surface" d="M217 60H330"></path>
+        <path class="solid" d="M190 34L306 150H330V158H190z"></path>
+        <path d="M208 48L304 144" stroke="#fff" stroke-width="7"></path><path d="M208 48L304 144" stroke="#111" stroke-width="1.5" stroke-dasharray="1.5 8"></path>
+        <path class="dim" d="M210 90V140H260z" stroke-dasharray="3 3"></path>
+        <text x="196" y="120">1</text><text x="228" y="155">m</text><text x="236" y="54">peilschaal miring</text>
+        <text x="30" y="184">titik nol = 5</text><text x="205" y="184">kemiringan 1 : m</text>
+      </svg>
+      <h3>Titik nol</h3>
+      <p>Isi angka yang terbaca saat tinggi air sebenarnya 0. Contoh: saat air tepat setinggi lantai acuan, peilschaal terbaca 5 cm. Isi 5. Bila hari ini terbaca 102, aplikasi memakai 102 − 5 = 97 cm. Bila angka nolnya di atas lantai acuan, isi angka minus.</p>
+      <h3>Kemiringan</h3>
+      <p>Isi angka mendatar dari lereng 1 : m. Lereng 1 : 1,5 diisi 1,5. Peilschaal tegak diisi 0. Contoh: pada lereng 1 : 1, bacaan 28,3 cm berarti tinggi air tegak sekitar 20 cm.</p>
+      <div class="care">Bila angka di peilschaal miring sudah dibuat sebagai tinggi tegak, isi 0. Kalau tidak, bacaannya terkoreksi dua kali.</div>
+    </section>
+
+    <section id="pintu-sorong">
+      <h2>Pintu sorong</h2>
+      <p>Dipakai bila air mengalir lewat bawah daun pintu, dan daun pintunya menyentuh air.</p>
+      <svg class="sketch" viewBox="0 0 340 200" role="img" aria-label="Potongan samping pintu sorong: h1 di hulu, a bukaan pintu, h2 di hilir, semuanya dari lantai pintu.">
+        <path class="water" d="M10 50H160V140H180C205 146 215 100 245 98H330V170H10z"></path>
+        <path class="surface" d="M10 50H160M172 140H180C205 146 215 100 245 98H330"></path>
+        <rect class="solid" x="160" y="16" width="12" height="122"></rect>
+        <rect class="solid" x="10" y="170" width="320" height="10"></rect>
+        <path class="dim" d="M70 51V169" marker-start="url(#arrow)" marker-end="url(#arrow)"></path><path class="dim" d="M166 139V169" marker-start="url(#arrow)" marker-end="url(#arrow)"></path><path class="dim" d="M290 99V169" marker-start="url(#arrow)" marker-end="url(#arrow)"></path>
+        <text x="78" y="115">h1</text><text x="150" y="160">a</text><text x="298" y="140">h2</text>
+        <text x="182" y="30">daun pintu</text><text x="14" y="40">hulu</text><text x="296" y="88">hilir</text><text x="110" y="196">lantai pintu = titik 0</text>
+      </svg>
+      <h3>Isi di lokasi</h3>
+      <ul>
+        <li><b>Lebar</b>: lebar bukaan pintu yang dilewati air, bukan lebar saluran.</li>
+        <li><b>Koefisien Kontraksi (Cc)</b>: biarkan 0,6 kecuali Anda punya hasil kalibrasi.</li>
+      </ul>
+      <h3>Isi setiap mengukur</h3>
+      <ul>
+        <li><b>Tinggi air di hulu (h1)</b>: dari lantai pintu ke muka air di hulu, di tempat yang airnya tenang.</li>
+        <li><b>Tinggi air di hilir (h2)</b>: dari lantai pintu yang sama ke muka air di hilir, setelah airnya tenang. Jangan ukur di semburan tepat di belakang pintu. Bila hilir kering, isi 0.</li>
+        <li><b>Bukaan pintu (a)</b>: jarak tegak dari lantai ke tepi bawah daun pintu. Bila pintu tertutup, isi 0.</li>
+      </ul>
+      <h3>Contoh</h3>
+      <table data-contoh='{"m":"pintu-sorong","in":{"b":"150","cc":"0.6","h1":"97","h2":"40","a":"20"}}'>
+        <tr><td>Lebar</td><td>150 cm</td></tr><tr><td>Cc</td><td>0,6</td></tr>
+        <tr><td>Tinggi air di hulu</td><td>97 cm</td></tr><tr><td>Tinggi air di hilir</td><td>40 cm</td></tr><tr><td>Bukaan pintu</td><td>20 cm</td></tr>
+        <tr class="total"><td>Debit (aliran bebas)</td><td><span data-q>740,77</span> l/s</td></tr>
+      </table>
+      <p>Bila air di hilir naik dan isian lain tetap, pintunya tenggelam dan debitnya turun:</p>
+      <table data-contoh='{"m":"pintu-sorong","in":{"b":"150","cc":"0.6","h1":"97","h2":"80","a":"20"}}'>
+        <tr><td>Tinggi air di hilir</td><td>80 cm</td></tr>
+        <tr class="total"><td>Debit (aliran tenggelam)</td><td><span data-q>387,61</span> l/s</td></tr>
+      </table>
+      <h3>Kesalahan yang sering terjadi</h3>
+      <ul>
+        <li>Bukaan diukur dari ulir atau stang tanpa memeriksa angka nolnya. Cocokkan dulu saat pintu tertutup rapat.</li>
+        <li>h1 dan h2 dibaca dari titik nol yang berbeda. Perbaiki lewat Titik nol di lokasi.</li>
+        <li>Muncul “Bukaan pintu terlalu besar”: daun pintu hampir tidak menahan air, jadi debitnya hanya perkiraan.</li>
+      </ul>
+    </section>
+
+    <section id="ambang-lebar">
+      <h2>Ambang lebar</h2>
+      <p>Dipakai untuk ambang persegi: puncaknya datar dan muka hulunya tegak, sesuai SNI 8137:2015. Tidak untuk ambang tajam atau ambang yang sudutnya dibulatkan.</p>
+      <svg class="sketch" viewBox="0 0 340 200" role="img" aria-label="Potongan samping ambang lebar: h1 dan h2 dari puncak ambang, p tinggi ambang, L panjang ambang searah aliran.">
+        <path class="water" d="M10 50H105C130 52 130 68 160 70H205C225 76 225 130 250 132H330V170H10z"></path>
+        <path class="surface" d="M10 50H105C130 52 130 68 160 70H205C225 76 225 130 250 132H330"></path>
+        <rect class="solid" x="120" y="100" width="90" height="70"></rect><rect class="solid" x="10" y="170" width="320" height="10"></rect>
+        <path class="dim" d="M10 100H330" stroke-dasharray="4 4"></path>
+        <path class="dim" d="M50 51V99" marker-start="url(#arrow)" marker-end="url(#arrow)"></path>
+        <path class="dim" d="M50 101V169" marker-start="url(#arrow)" marker-end="url(#arrow)"></path>
+        <path class="dim" d="M121 118H209" marker-start="url(#arrow)" marker-end="url(#arrow)"></path>
+        <text x="58" y="80">h1</text><text x="58" y="140">p</text><text x="160" y="136">L</text>
+        <text x="14" y="40">hulu</text><text x="296" y="122">hilir</text><text x="232" y="94">puncak = titik 0</text><text x="224" y="160">di sini h2 = 0</text>
+      </svg>
+      <h3>Isi di lokasi</h3>
+      <ul>
+        <li><b>Lebar ambang (b)</b>: melintang aliran.</li>
+        <li><b>Tinggi ambang (p)</b>: dari dasar saluran di hulu ke puncak ambang.</li>
+        <li><b>Panjang ambang (L)</b>: searah aliran.</li>
+      </ul>
+      <h3>Isi setiap mengukur</h3>
+      <ul>
+        <li><b>Tinggi air di hulu (h1)</b>: dari <b>puncak ambang</b>, bukan dari dasar saluran. Baca di hulu ambang, sebelum muka air mulai menurun ke arah ambang.</li>
+        <li><b>Tinggi air di hilir (h2)</b>: juga dari puncak ambang. Bila air hilir lebih rendah dari puncak, isi 0.</li>
+      </ul>
+      <h3>Contoh</h3>
+      <table data-contoh='{"m":"ambang-lebar","in":{"b":"100","p":"30","L":"50","h1":"20","h2":"0"}}'>
+        <tr><td>Lebar ambang</td><td>100 cm</td></tr><tr><td>Tinggi ambang</td><td>30 cm</td></tr><tr><td>Panjang ambang</td><td>50 cm</td></tr>
+        <tr><td>Tinggi air di hulu</td><td>20 cm</td></tr><tr><td>Tinggi air di hilir</td><td>0 cm</td></tr>
+        <tr class="total"><td>Debit (aliran bebas)</td><td><span data-q>137,5</span> l/s</td></tr>
+      </table>
+      <p>Bila peilschaalnya berangka 0 di dasar saluran, puncak ambang ini terbaca 30. Isi <b>Titik nol peilschaal hulu</b> 30. Bacaan 50 lalu dihitung sebagai 20 cm, dan debitnya sama:</p>
+      <table data-contoh='{"m":"ambang-lebar","in":{"b":"100","p":"30","L":"50","h1":"50","h1_nol":"30","h2":"0"}}'>
+        <tr><td>Titik nol peilschaal hulu</td><td>30 cm</td></tr><tr><td>Bacaan hulu</td><td>50 cm</td></tr>
+        <tr class="total"><td>Debit</td><td><span data-q>137,5</span> l/s</td></tr>
+      </table>
+      <h3>Kesalahan yang sering terjadi</h3>
+      <ul>
+        <li>h1 diukur dari dasar saluran. Debitnya menjadi terlalu besar, atau tidak bisa dihitung.</li>
+        <li>L dan b tertukar. L searah aliran, b melintang.</li>
+        <li>Air terlalu tipis. Di bawah 6 cm hasilnya kurang teliti dan muncul peringatan.</li>
+        <li>Hilir terlalu tinggi. Untuk aliran tenggelam, rumus ini hanya berlaku bila L antara 2,8 dan 3,2 kali p.</li>
+      </ul>
+    </section>
+
+    <section id="tabel">
+      <h2>Tabel debit</h2>
+      <p>Dipakai bila bangunan sudah punya tabel tinggi air dan debit, misalnya hasil kalibrasi. Tabel disimpan di setiap lokasi, jadi metode ini tidak ada di Hitung cepat.</p>
+      <h3>Pilih metodenya</h3>
+      <ul>
+        <li><b>Tabel h–Q</b>: debit hanya bergantung pada satu tinggi air.</li>
+        <li><b>Tabel hulu–hilir</b>: debit bergantung pada tinggi air hulu dan hilir.</li>
+      </ul>
+      <h3>Isi di lokasi: Tabel h–Q</h3>
+      <ul>
+        <li>Satu baris untuk satu titik, minimal 3 titik, h dari kecil ke besar.</li>
+        <li>Bisa diketik, ditempel dari Excel, atau diisi dengan <b>Isi dari berkas Excel atau CSV</b>. Unduh Excel-nya dulu sebagai contoh bentuknya.</li>
+        <li>Di dalam berkas, h selalu dalam cm dan Q dalam l/s.</li>
+        <li>Jarak antar h paling jauh 5 cm, lebih rapat di dekat 0.</li>
+      </ul>
+      <h3>Isi di lokasi: Tabel hulu–hilir</h3>
+      <ul>
+        <li>Diisi dari berkas. Tekan <b>Unduh Excel</b>, isi, lalu pilih lagi berkasnya.</li>
+        <li>h hulu ke bawah, h hilir ke kanan. Mulai h hilir dari 0. Kosongkan sel yang tidak mungkin terjadi.</li>
+      </ul>
+      <h3>Isi setiap mengukur</h3>
+      <p>Isi angka yang terbaca di peilschaal. Di antara dua titik, debit dihitung dengan garis lurus. Di luar tabel, debit tidak dihitung.</p>
+      <h3>Contoh</h3>
+      <table class="num"><tr><th>h (cm)</th><th>Q (l/s)</th></tr><tr><td>10</td><td>31,6</td></tr><tr><td>15</td><td>58,1</td></tr><tr><td>20</td><td>89,4</td></tr></table>
+      <table data-contoh='{"m":"tabel-hq","in":{"h1":"17"},"table":{"h":[10,15,20],"q":[31.6,58.1,89.4]}}'>
+        <tr><td>Bacaan tinggi air</td><td>17 cm</td></tr>
+        <tr class="total"><td>Debit, di antara 15 dan 20 cm</td><td><span data-q>70,62</span> l/s</td></tr>
+      </table>
+      <div class="care"><b>Titik nol dan kemiringan biasanya 0.</b> Isi hanya bila h di tabel adalah tinggi air sebenarnya, bukan angka yang terbaca di peilschaal.</div>
+    </section>
+  </main>
+  <script>
+    // ?dari=<alamat layar asal>: tombol kembali membuka layar itu lagi
+    var from = new URLSearchParams(location.search).get('dari');
+    if (from && from[0] === '?') document.getElementById('back').href = './index.html' + from;
+    document.getElementById('print').addEventListener('click', function () { window.print(); });
+  </script>
+</body>
+</html>
