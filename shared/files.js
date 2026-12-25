@@ -522,15 +522,21 @@
     res.secs = shown;
     return res;
   }
+  // luas basah satu penampang (m²), null bila belum lengkap; pts seperti di runFloat
+  function sectionArea(pts) {
+    var list = readSection(pts, String);
+    if (list.problem || list.length < 2) return null;
+    return total(meanSection(list.map(function (p, n) { return { x: p.x, d: p.d, v: n && n < list.length - 1 ? undefined : 0 }; })), 'area');
+  }
   // k menurut kedalaman rata-rata: USBR, Water Measurement Manual, Tabel 13-1 (kaki); di antaranya ditarik garis lurus. Hanya petunjuk, tidak mengubah hitungan
   var FLOAT_K = [[1, 0.66], [2, 0.68], [3, 0.7], [4, 0.72], [5, 0.74], [6, 0.76], [9, 0.77], [12, 0.78], [15, 0.79], [20, 0.8]];
   // secs: seperti di runFloat -> { depth, k }, null bila penampangnya belum lengkap
   function floatGuide(secs) {
     var depths = [];
     for (var i = 0; i < secs.length; i++) {
-      var list = readSection(secs[i], String);
-      if (list.problem || list.length < 2) return null;
-      depths.push(total(meanSection(list.map(function (p, n) { return { x: p.x, d: p.d, v: n && n < list.length - 1 ? undefined : 0 }; })), 'area') / (list[list.length - 1].x - list[0].x));
+      var area = sectionArea(secs[i]);
+      if (area === null) return null;
+      depths.push(area / (num(secs[i][secs[i].length - 1].x) - num(secs[i][0].x)));
     }
     var depth = depths.reduce(function (a, b) { return a + b; }, 0) / depths.length, feet = Math.min(20, Math.max(1, depth / 0.3048));
     if (!(depth > 0)) return null;
@@ -1244,7 +1250,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
-    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, floatGuide: floatGuide, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
+    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, floatGuide: floatGuide, sectionArea: sectionArea, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);

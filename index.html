@@ -146,6 +146,7 @@
     .compact .form { padding-top: 8px; gap: 8px; }
     .compact .notif { min-height: 36px; max-height: 62px; padding-top: 4px; padding-bottom: 4px; }
     .actions.stepping { grid-template-columns: 56px 56px 1fr; }
+    .actions.single { grid-template-columns: 1fr; }
     .stepping .secondary { display: flex; align-items: center; justify-content: center; padding: 0; }
     .compact .actions { padding-top: 6px; padding-bottom: 6px; }
     .compact .action { min-height: 48px; }
@@ -2281,7 +2282,7 @@
       // dinding, hanya di tepi: '4' kasar, '10' halus (pangkat ISO 748), kosong = kecepatan di tepi dianggap 0
       // last: catatan terakhir di lokasi ini, k-nya dipakai lagi
       function floatEditor(change, keep, tools, toolId, last) {
-        var ed = { state: null }, MAX_TIMES = KDFiles.maxTimes;
+        var ed = { state: null, sub: null }, MAX_TIMES = KDFiles.maxTimes; // sub: nomor penampang yang tabel titiknya terbuka, null = daftar utama
         function clean(v) { var n = readNum(v); return n === null ? v : n; }
         function blankSection() { return [['0', ''], ['', '']]; } // tepi awal = titik 0; bisa diganti
         // tepi awal yang baru berisi 0 dianggap belum diisi
@@ -2326,16 +2327,25 @@
             tracks: s.tracks.map(function (t) { return [showNum(t.x)].concat(t.t.map(showNum)); })
           };
         };
+        function pointsData(rows) { return points(rows).map(function (p) { return Object.assign({ x: clean(p[0]), d: clean(p[1]) }, wallOf(p) && { e: { m: wallOf(p) } }); }); }
+        function areaText(rows) {
+          var area = KDFiles.sectionArea(pointsData(rows));
+          return area === null ? '' : showNum(round(area, 3));
+        }
         ed.survey = function () {
           var secs = ed.state.secs, last = secs.length - 1;
           while (last && !secs[last].some(filled)) last--; // penampang tambahan yang belum diisi diabaikan
           return {
             k: clean(ed.state.k), len: clean(ed.state.len),
-            secs: secs.slice(0, last + 1).map(function (rows) { return points(rows).map(function (p) { return Object.assign({ x: clean(p[0]), d: clean(p[1]) }, wallOf(p) && { e: { m: wallOf(p) } }); }); }),
+            secs: secs.slice(0, last + 1).map(pointsData),
             tracks: tracks().map(function (p) { return { x: clean(p[0]), t: times(p) }; })
           };
         };
-        ed.order = function () { return ed.state.secs.reduce(function (all, rows) { return all.concat(points(rows)); }, []).concat(tracks()); };
+        ed.order = function () { return ed.sub === null ? ed.state.secs.concat(tracks()) : points(ed.state.secs[ed.sub]); }; // baris di layar
+        ed.subNote = function () {
+          var area = areaText(ed.state.secs[ed.sub]);
+          return area ? 'Luas ' + area + ' m².' : 'Luas muncul setelah kedua tepi dan semua titik terisi.';
+        };
         ed.what = function (p) { return isPoint(p) ? 'titik' : 'lintasan'; };
         ed.add = function (profile, from) { // from: titik atau lintasan sebelumnya
           var rows = from && sectionOf(from), p = rows ? ['', ''] : [''];
@@ -2392,11 +2402,32 @@
             }
             line('div', ' head', titles);
             rows.forEach(function (p, i) {
-              var e = line('button', at === id + i ? ' invalid' : '', name(p, i));
+              var e = line('button', at === id + i || id === 'sec' && String(at).indexOf('sec' + i + '-') === 0 ? ' invalid' : '', name(p, i));
               e.type = 'button';
-              e.addEventListener('click', function () { open(p); });
+              e.addEventListener('click', function () { if (id === 'sec') enter(i); else open(p); });
               if (id === 'track') speeds.push({ track: p, cell: e.lastChild });
             });
+          }
+          // layar satu penampang; yang belum punya kedalaman langsung ke isian tepi awal
+          function enter(n) {
+            var list = points(s.secs[n]);
+            ed.sub = n;
+            open(list.some(function (p) { return p[1]; }) ? null : list[0]);
+          }
+          if (ed.sub !== null) {
+            var n = ed.sub, rows = s.secs[n], list = points(rows);
+            box.appendChild(el('div', 'section-label', s.secs.length > 1 ? 'Penampang ' + (n + 1) : 'Penampang')).id = 'sub-title';
+            table(' three', ['Titik', 'Jarak (m)', 'Dalam (m)'], list, function (p, i) { return [i && i < list.length - 1 ? String(i) : wallOf(p) ? 'Dinding' : 'Tepi', p[0] || '…', p[1] || '…']; }, 'sec' + n + '-');
+            var adds = box.appendChild(el('div', 'point-adds'));
+            adds.appendChild(button('action secondary', '+ Titik', function () { open(filled(rows[0]) ? ed.add(false, rows[0]) : rows[0]); })).id = 'add-point';
+            if (n) adds.appendChild(button('action danger', 'Hapus penampang ' + (n + 1), function () {
+              if (rows.some(filled) && !confirm('Hapus isian penampang ' + (n + 1) + '?')) return;
+              s.secs.splice(n, 1);
+              ed.sub = null;
+              change();
+              open(null);
+            })).id = 'remove-section';
+            return;
           }
           field('len', 'float-len', 'Panjang lintasan (L)', '', 'm');
           var guide = KDFiles.floatGuide(ed.survey().secs);
@@ -2411,19 +2442,13 @@
             if (s.secs.length > 1 && res.ok) box.appendChild(el('div', 'section-label', 'Penampang ' + (n + 1)));
             sketches[n](box, sec, { dist: 'm', empty: 'isi L, k, kedua tepi, dan minimal satu lintasan dengan waktu tempuh.', id: n ? '-' + (n + 1) : '', add: '+ Lintasan', onAdd: addTrack });
           });
-          s.secs.forEach(function (rows, n) {
-            var list = points(rows);
-            box.appendChild(el('div', 'section-label', s.secs.length > 1 ? 'Penampang ' + (n + 1) : 'Penampang'));
-            table(' three', ['Titik', 'Jarak (m)', 'Dalam (m)'], list, function (p, i) { return [i && i < list.length - 1 ? String(i) : wallOf(p) ? 'Dinding' : 'Tepi', p[0] || '…', p[1] || '…']; }, 'sec' + n + '-');
-            var adds = box.appendChild(el('div', 'point-adds'));
-            adds.appendChild(button('action secondary', '+ Titik', function () { open(filled(rows[0]) ? ed.add(false, rows[0]) : rows[0]); })).id = 'add-point-' + (n + 1);
-            if (n) adds.appendChild(button('action danger', 'Hapus penampang ' + (n + 1), function () {
-              if (rows.some(filled) && !confirm('Hapus isian penampang ' + (n + 1) + '?')) return;
-              s.secs.splice(n, 1);
-              change(true);
-            }));
-            else if (s.secs.length < 3) adds.appendChild(button('action secondary', '+ Penampang', function () { s.secs.push(blankSection()); change(true); })).id = 'add-section';
-          });
+          box.appendChild(el('div', 'section-label', 'Penampang'));
+          table(' three', ['No', 'Titik', 'Luas (m²)'], s.secs, function (rows, i) { return [String(i + 1), String(rows.filter(filled).length || '…'), areaText(rows) || '…']; }, 'sec');
+          if (s.secs.length < 3) box.appendChild(el('div', 'point-adds')).appendChild(button('action secondary', '+ Penampang', function () {
+            s.secs.push(blankSection());
+            change();
+            enter(s.secs.length - 1);
+          })).id = 'add-section';
           box.appendChild(el('div', 'section-label', 'Lintasan pelampung'));
           table('', ['No', 'Jarak (m)', 't (detik)', 'v (m/s)'], tracks(), function (p, i) {
             var t = meanTime(p);
@@ -2539,8 +2564,9 @@
           calculatorMenu(method, locName, base, points, false);
         }
         $('backBtn').addEventListener('click', function (e) {
-          if (!view) return;
+          if (!view && !inSub()) return;
           e.preventDefault();
+          if (!view) ed.sub = null;
           showList();
         });
 
@@ -2643,8 +2669,10 @@
           res = KDFiles.run(method, {}, survey);
           $('resultValue').textContent = res.ok ? showNum(units.q ? round(res.Q, 4) : round(res.litersPerSecond, 2)) : '----';
         }
+        function inSub() { return !view && typeof ed.sub === 'number'; } // layar satu penampang (pelampung)
         function note() {
           if (view) return ed.pointNote(view);
+          if (inSub() && String(badAt).indexOf('sec' + ed.sub + '-') !== 0) return { text: ed.subNote(), kind: '' };
           if (!res.ok) return { text: res.message, kind: badAt !== undefined ? 'error' : '' };
           var lines = (r ? ['Sebelumnya ' + showQ(r.ls)] : []).concat(res.warnings);
           return { text: lines.join('\n') || res.flowType, kind: res.warnings.length ? 'warn' : '' };
@@ -2662,6 +2690,7 @@
         function drawList() {
           var form = $('form'), top = form.scrollTop;
           form.textContent = '';
+          if (inSub()) return ed.drawList(form, openPoint, badAt, res);
           if (r) form.appendChild(timeLabel);
           if (ed.state.copied) form.appendChild(el('div', 'empty', ed.state.copied)).id = 'copied-note';
           var last = o.previous;
@@ -2717,6 +2746,8 @@
         function buttons() {
           var near = view ? ed.near(view) : {}, stepping = view && !!(near.prev || near.next || near.add), list = $('secondaryBtn');
           $('actions').classList.toggle('stepping', stepping);
+          $('actions').classList.toggle('single', inSub());
+          list.hidden = inSub();
           list.textContent = stepping ? '' : view ? 'Daftar titik' : r ? 'Batal' : undo ? 'Urungkan' : 'Reset';
           if (stepping) {
             list.appendChild(icon('daftar'));
@@ -2724,9 +2755,10 @@
           } else list.removeAttribute('aria-label');
           $('prevBtn').hidden = !stepping;
           $('prevBtn').disabled = !near.prev;
-          $('primaryBtn').textContent = near.next ? 'Berikutnya ›' : near.add ? '+ Tambah ' + ed.what(view) : view ? 'Selesai' : r ? 'Simpan' : 'Catat';
+          $('primaryBtn').textContent = near.next ? 'Berikutnya ›' : near.add ? '+ Tambah ' + ed.what(view) : view || inSub() ? 'Selesai' : r ? 'Simpan' : 'Catat';
         }
-        function openPoint(p) {
+        function openPoint(p) { // null = kembali ke daftar
+          if (!p) return showList();
           view = p;
           var form = $('form'), box = el('div', 'form');
           box.style.padding = '0';
@@ -2802,6 +2834,10 @@
         }
         $('primaryBtn').addEventListener('click', function () {
           if (view) return goNext();
+          if (inSub()) {
+            ed.sub = null;
+            return showList();
+          }
           if (busy) return;
           if (!res.ok) {
             badAt = res.at === undefined ? -1 : res.at;
@@ -2837,7 +2873,10 @@
         });
         function goNext() {
           var near = ed.near(view), from = view;
-          if (!near.next && !near.add) return showList();
+          if (!near.next && !near.add) {
+            if (ed.isFixed(view)) ed.sub = null; // tepi akhir selesai: penampangnya juga selesai
+            return showList();
+          }
           ed.tidy();
           openPoint(near.next || ed.add(false, from));
         }
@@ -3566,8 +3605,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.60',
+        version: 'v3.61',
         notes: [
+          'Pelampung: penampang tampil satu baris per penampang, berisi jumlah titik dan luasnya. Ketuk barisnya untuk mengisi tepi dan titik, sehingga tabel lintasan tidak tergeser ke bawah',
           'Current meter: tepi diisi dengan cara yang sama seperti pelampung, mulai dari tepi awal di titik 0 dan titik terakhir bisa ditandai "Ini tepi akhir"',
           'Pelampung: isian penampang mulai dari tepi awal di titik 0, dan titik terakhir bisa langsung ditandai "Ini tepi akhir" tanpa kembali ke daftar',
           'Pelampung: skema penampang dengan debit dan persen tiap pias, dan lintasan bisa ditambah langsung dari sana. Kecepatan di tepi yang berdinding tegak bisa memakai pendekatan ISO 748 (dinding kasar atau halus); bila tidak dipilih tetap dianggap 0',

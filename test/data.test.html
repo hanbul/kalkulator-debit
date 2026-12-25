@@ -646,6 +646,7 @@
       near('skema: jumlah q tiap pias = Q', go({ ...box, secs: [box.secs[0], vee.secs[0]] }).secs.reduce((n, c) => n + c.parts.reduce((m, p) => m + p.q, 0), 0) / 2, both.Q, 1e-12);
       // USBR Tabel 13-1: 1 kaki 0,66; 3 kaki 0,70; 6 kaki 0,76; 9 kaki 0,77
       eq('petunjuk k', [0.2, 0.3048, 0.9144, 2.286, 7].map(d => +F.floatGuide([sec([0, d], [4, d])]).k.toFixed(6)), [0.66, 0.66, 0.7, 0.765, 0.8]);
+      eq('luas penampang', [F.sectionArea(sec([0, 0], [2, 1], [4, 0])), F.sectionArea(sec([0, 1], [4, 1])), F.sectionArea(sec([0, 1], ['', '']))], [2, 4, null]);
       eq('petunjuk k: kedalaman rata-rata dua penampang', F.floatGuide([sec([0, 0], [2, 1], [4, 0]), sec([0, 1], [4, 1])]).depth, 0.75);
       eq('petunjuk k: penampang belum lengkap', [F.floatGuide([sec([0, 1], ['', ''])]), F.floatGuide([sec([0, 0], [4, 0])])], [null, null]);
       const no = (name, s, part) => { const r = go(s); log(!r.ok && r.message.includes(part), 'pelampung ditolak: ' + name + ' — ' + r.message); };
