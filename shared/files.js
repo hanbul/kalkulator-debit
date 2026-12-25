@@ -287,7 +287,7 @@
   function wallWarning(names) {
     if (!names.length) return [];
     var text = names.join(names.length > 2 ? ', ' : ' dan ');
-    return [text[0].toUpperCase() + text.slice(1) + ' berdinding tegak, tetapi kecepatannya dianggap 0: debit cenderung terlalu kecil. Pilih dinding kasar atau halus di tepi itu.'];
+    return [text[0].toUpperCase() + text.slice(1) + ' berdinding tegak, tetapi kecepatannya dianggap 0: debit cenderung terlalu kecil. Pilih dinding kasar atau halus.'];
   }
   // luas di antara dua titik ukur (melewati titik profil) × rata-rata kecepatannya
   function meanSection(list) {
@@ -528,6 +528,10 @@
     if (uneven.length) warnings.push('Waktu ulangan berbeda lebih dari 20% dari rata-ratanya: lintasan ' + uneven.join(', ') + '. Periksa angkanya.');
     if (quick.length && len < 3 * width) warnings.push('Waktu tempuh kurang dari 40 detik (lintasan ' + quick.join(', ') + '). Boleh hanya bila ruas lurusnya paling sedikit 3 × lebar aliran = ' + short(3 * width, 1) + ' m.');
     if (k < 0.5 || k > 0.98) warnings.push('Koefisien k di luar rentang SNI 8066 (0,50 sampai 0,98).');
+    var guide = floatGuide(s.secs), more = guide ? Math.round((k / guide.k - 1) * 100) : 0;
+    // batas 10% pilihan kami, bukan dari standar
+    if (Math.abs(more) > 10) warnings.push('Koefisien k ' + short(k) + ' lebih ' + (more > 0 ? 'besar ' : 'kecil ') + Math.abs(more) + '% dari tabel USBR (' + short(guide.k) + ' untuk dalam ' + short(guide.depth) + ' m), begitu juga debitnya. Abaikan bila k ini hasil pembandingan dengan current meter.');
+    if (secs.length < 2) warnings.push('Baru satu penampang. SNI 8066 meminta penampang di hulu dan hilir lintasan.');
     var res = surveyResult(total(parts, 'q'), total(parts, 'area'), 'Pelampung, ' + tracks.length + ' lintasan, ' + secs.length + ' penampang, k = ' + short(k) +
       (walls.length ? ', dinding m = ' + walls.filter(function (m, n) { return walls.indexOf(m) === n; }).map(function (m) { return short(m); }).join(' dan ') + ' (ISO 748)' + (open ? ' di sebagian tepi' : '') : ''), warnings, parts, tracks);
     res.secs = shown;
@@ -539,7 +543,7 @@
     if (list.problem || list.length < 2) return null;
     return total(meanSection(list.map(function (p, n) { return { x: p.x, d: p.d, v: n && n < list.length - 1 ? undefined : 0 }; })), 'area');
   }
-  // k menurut kedalaman rata-rata: USBR, Water Measurement Manual, Tabel 13-1 (kaki); di antaranya ditarik garis lurus. Hanya petunjuk, tidak mengubah hitungan
+  // k menurut kedalaman rata-rata: USBR, Water Measurement Manual, Tabel 13-1 (kaki); di antaranya ditarik garis lurus. Hanya petunjuk dan peringatan, tidak mengubah hitungan
   var FLOAT_K = [[1, 0.66], [2, 0.68], [3, 0.7], [4, 0.72], [5, 0.74], [6, 0.76], [9, 0.77], [12, 0.78], [15, 0.79], [20, 0.8]];
   // secs: seperti di runFloat -> { depth, k }, null bila penampangnya belum lengkap
   function floatGuide(secs) {
@@ -1261,7 +1265,7 @@
   root.KDFiles = {
     readNum: readNum, staticProblem: staticProblem, unzip: unzip, readBackup: readBackup, readLocations: readLocations, sameLocation: sameLocation,
     localDay: localDay, localTime: localTime, methodVars: methodVars, allVars: allVars, gaugeVars: gaugeVars, rangeVars: RANGE, run: run, readTable: readTable, meterProblem: meterProblem, verticalSpeed: verticalSpeed, tableRows: tableRows, sameTable: sameTable, tableText: tableText, tableCsv: tableCsv, tableXlsx: tableXlsx, readTableFile: readTableFile, tableFits: tableFits, gaugeText: gaugeText, addGauge: addGauge, locationVars: locationVars, withDefaults: withDefaults, rangeWarning: rangeWarning, recalcText: recalcText,
-    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, floatGuide: floatGuide, sectionArea: sectionArea, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
+    toolTypes: TOOL_TYPES, maxTimes: MAX_TIMES, floatK: FLOAT_K, floatGuide: floatGuide, sectionArea: sectionArea, toolOf: toolOf, pointTool: pointTool, toolProblem: toolProblem, units: UNITS, surveySet: SURVEY_SET, readUnits: readUnits, varUnit: varUnit, convert: convert, unitsText: unitsText,
     logCsv: logCsv, locationsCsv: locationsCsv, logXlsx: logXlsx, zip: zip, crc32: crc32, backup: backup
   };
 })(self);
