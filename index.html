@@ -234,6 +234,17 @@
 
     .info-dialog { border: none; padding: 0; background: transparent; max-width: min(94vw, 420px); width: 100%; }
     .info-dialog::backdrop { background: rgba(0,0,0,0.35); }
+    /* Mode uji: tombol usul perbaikan melayang di atas tombol bawah */
+    .report-spot { flex: 0 0 auto; position: relative; height: 0; z-index: 3; }
+    .report-spot button { position: absolute; right: 8px; bottom: 8px; min-height: 44px; padding: 0 14px; border: none; border-radius: 22px; background: #b45f00; color: var(--white); font-size: 15px; box-shadow: 0 2px 6px rgba(0,0,0,0.35); cursor: pointer; }
+    /* layar tanpa tombol bawah dan tanpa tab: tetap di pojok kanan bawah */
+    .wrap:not(:has(> #actions:not([hidden]), > #tabs:not([hidden]))) .report-spot { position: fixed; bottom: env(safe-area-inset-bottom); right: max(0px, calc(50vw - 230px)); }
+    .wrap:not(:has(> #actions:not([hidden]), > #tabs:not([hidden]))):has(> #notif:not([hidden])) .report-spot { bottom: 80px; }
+    .testing .form, .testing .menu, .testing .log-scroll { padding-bottom: 64px; } /* isi paling bawah tetap bisa digulir ke atas tombol */
+    .report { display: grid; gap: 12px; }
+    .report pre { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
+    .report img { display: block; max-width: 100%; max-height: 180px; margin-top: 8px; border: 1px solid var(--line); }
+    .report .warn { color: #8a1f2d; margin: 0; }
     dialog:not([open]) { display: none; }
     dialog[open] { display: block; }
     .dialog-card { background: #fff; color: #111; border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,0.28); overflow: hidden; }
@@ -291,6 +302,7 @@
 
     <main class="form" id="form" hidden></main>
 
+    <div id="reportSpot" class="report-spot" hidden><button id="reportBtn" type="button">Usul</button></div>
     <div id="notif" class="notif" role="status" aria-live="polite" hidden></div>
     <div class="actions" id="actions" hidden>
       <button id="secondaryBtn" class="action secondary" type="button"></button>
@@ -317,6 +329,16 @@
           <button id="closeDialogBtn" class="close-btn" aria-label="Tutup informasi">✕</button>
         </div>
         <div id="infoBody" class="dialog-body"></div>
+      </div>
+    </dialog>
+
+    <dialog id="reportDialog" class="info-dialog" aria-labelledby="reportTitle">
+      <div class="dialog-card">
+        <div class="dialog-head">
+          <h2 id="reportTitle">Usul perbaikan</h2>
+          <button id="closeReportBtn" class="close-btn" aria-label="Tutup usul perbaikan">✕</button>
+        </div>
+        <div id="reportBody" class="dialog-body report"></div>
       </div>
     </dialog>
 
@@ -786,6 +808,17 @@
         byLabel.appendChild(el('span', 'label', 'Nama pengamat (boleh kosong)'));
         byLabel.appendChild(byInput);
         byLabel.appendChild(el('span', 'hint', 'Ditulis di setiap catatan baru, termasuk di Excel, CSV, dan cadangan. Catatan lama tidak berubah.'));
+        // tautan penguji dari pengelola membuka layar ini dengan isian terisi; baru berlaku setelah Simpan
+        var testInput = el('input', 'field wide'), fromLink = testTarget(location.hash);
+        testInput.type = 'text';
+        testInput.id = 'set-uji';
+        testInput.autocomplete = 'off';
+        testInput.value = fromLink || settings.uji;
+        var testLabel = form.appendChild(el('label', ''));
+        testLabel.appendChild(el('span', 'label', 'Mode uji (khusus penguji)'));
+        testLabel.appendChild(testInput);
+        testLabel.appendChild(el('span', 'hint', 'Tempel tautan uji dari pengelola. Tombol Usul lalu muncul di setiap layar, untuk mengirim usul perbaikan ke pengelola. Kosongkan untuk mematikannya.'));
+        if (fromLink && fromLink !== settings.uji) notify('Tekan Simpan untuk menyalakan Mode uji.');
         form.addEventListener('input', function (e) {
           e.target.classList.remove('invalid');
           $('notif').hidden = true;
@@ -797,7 +830,10 @@
           var gap = parseFloat(readNum(gapInput.value));
           gapInput.classList.toggle('invalid', !(gap >= 1));
           if (!(gap >= 1)) return notify('Isi jeda waktu ukur dengan angka, paling sedikit 1 menit.', 'error');
-          KDStore.saveSettings({ gap: gap, by: byInput.value.trim().replace(/\s+/g, ' ') }).then(function () { location.replace('./index.html'); }, function (e) {
+          var target = testTarget(testInput.value);
+          testInput.classList.toggle('invalid', !target && !!testInput.value.trim());
+          if (!target && testInput.value.trim()) return notify('Tautan uji tidak dikenal. Salin lagi tautan lengkap dari pengelola, atau kosongkan.', 'error');
+          KDStore.saveSettings({ gap: gap, by: byInput.value.trim().replace(/\s+/g, ' '), uji: target }).then(function () { location.replace('./index.html'); }, function (e) {
             notify('GAGAL disimpan: ' + saveError(e) + '.', 'error');
           });
         });
@@ -3638,6 +3674,145 @@
         }
       }
 
+      // ----- Mode uji: usul perbaikan ke Google Sheet pengelola (penerimanya alat/usul-perbaikan.gs)
+      // tujuan = "<ID deployment>.<kode penguji>", dari tautan uji; tidak pernah ditulis di repo
+      function testTarget(text) {
+        var m = /(?:^|uji=)([\w-]{20,200}\.[\w-]{4,40})$/.exec(String(text).trim());
+        return m ? m[1] : '';
+      }
+      // keadaan layar saat tombol Usul ditekan
+      function screenState() {
+        var fields = [].filter.call($('form').querySelectorAll('input, select, textarea'), function (i) { return i.offsetParent; }).map(function (i) {
+          var label = i.closest('label'), text = label && label.querySelector('.label');
+          var name = i.getAttribute('aria-label') || (text && text.firstChild ? text.firstChild.textContent : label ? label.textContent.trim() : '') || i.id;
+          return name + ' = ' + (i.type === 'checkbox' ? (i.checked ? 'ya' : 'tidak') : i.tagName === 'SELECT' ? (i.selectedOptions[0] || {}).textContent : i.value);
+        });
+        function shown(id) { return $(id).hidden ? '' : $(id).innerText.trim(); }
+        var method = new URLSearchParams(location.search).get('m') || '';
+        return {
+          versi: CHANGELOG.version, layar: $('appTitle').textContent + ' ' + location.search, metode: method,
+          hasil: [shown('resultSection').replace(/\s+/g, ' '), shown('notif')].filter(Boolean).join('\n'),
+          isian: fields.join('\n'), tulisan: [shown('form'), shown('menu')].filter(Boolean).join('\n').slice(0, 4000),
+          perangkat: navigator.userAgent + ' | ' + window.innerWidth + '×' + window.innerHeight
+        };
+      }
+      // JPEG paling panjang 1600 piksel, supaya ringan dikirim
+      function smallImage(file) {
+        return new Promise(function (resolve, reject) {
+          var img = new Image(), url = URL.createObjectURL(file);
+          img.onload = function () {
+            var scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = el('canvas');
+            c.width = Math.round(img.naturalWidth * scale);
+            c.height = Math.round(img.naturalHeight * scale);
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(url);
+            resolve(c.toDataURL('image/jpeg', 0.8));
+          };
+          img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Gambar tidak bisa dibaca.')); };
+          img.src = url;
+        });
+      }
+      var sending = null;
+      // mengirim semua usulan yang menunggu, satu per satu. Hasil: { left, error }
+      // Usulan baru dihapus dari ponsel setelah penerima menjawab ok
+      function sendReports() {
+        if (sending) return sending;
+        var to = settings.uji.split('.');
+        function next(list) {
+          if (!list.length) return { left: 0 };
+          var body = JSON.stringify(Object.assign({ kode: to[1] }, list[0]));
+          // tanpa header JSON: Google tidak menjawab pemeriksaan awal (CORS) yang dipicunya
+          return fetch('https://script.google.com/macros/s/' + to[0] + '/exec', { method: 'POST', body: body }).then(function (res) { return res.json(); }).then(function (answer) {
+            if (answer.ok !== true) return { left: list.length, error: answer.pesan || 'Penerima usul menolak.' };
+            return KDStore.removeReport(list[0].id).then(function () { return next(list.slice(1)); });
+          }, function () { return { left: list.length }; }); // tidak ada sinyal, atau jawabannya bukan dari penerima
+        }
+        sending = KDStore.reports().then(next);
+        sending.then(function () { sending = null; }, function () { sending = null; });
+        return sending;
+      }
+      var reportDraft = { text: '', kind: '' }; // tulisan tetap ada bila jendelanya ditutup untuk mengambil gambar
+      function openReport() {
+        var body = $('reportBody'), state = screenState(), image = '';
+        body.textContent = '';
+        function field(label, input, hint) {
+          var l = body.appendChild(el('label', ''));
+          l.appendChild(el('span', 'label', label));
+          l.appendChild(input);
+          if (hint) l.appendChild(el('span', 'hint', hint));
+          return l;
+        }
+        var kind = el('select', 'field wide'), text = el('textarea', 'field'), by = el('input', 'field wide'), file = el('input');
+        ['Usul', 'Hasil hitungan salah', 'Membingungkan', 'Rusak atau macet', 'Lainnya'].forEach(function (k) { kind.appendChild(el('option', '', k)); });
+        kind.id = 'report-kind';
+        text.id = 'report-text';
+        text.maxLength = 4000;
+        text.value = reportDraft.text;
+        if (reportDraft.kind) kind.value = reportDraft.kind;
+        text.addEventListener('input', function () { reportDraft.text = text.value; });
+        kind.addEventListener('change', function () { reportDraft.kind = kind.value; });
+        by.id = 'report-by';
+        by.type = 'text';
+        by.maxLength = 60;
+        by.value = settings.by;
+        file.id = 'report-file';
+        file.type = 'file';
+        file.accept = 'image/*';
+        field('Jenis', kind);
+        field('Yang terjadi, dan sebaiknya bagaimana', text);
+        var picture = field('Gambar (boleh kosong)', file, 'Tutup dulu jendela ini, ambil tangkapan layar dengan tombol ponsel, lalu buka lagi dan pilih di sini. Tulisan Anda tidak hilang.');
+        field('Nama (boleh kosong)', by);
+        var details = body.appendChild(el('details'));
+        details.appendChild(el('summary', '', 'Yang ikut dikirim: isian dan hasil di layar ini'));
+        details.appendChild(el('pre', '', [state.versi + ' · ' + state.layar, state.hasil, state.isian, state.tulisan, state.perangkat].filter(Boolean).join('\n\n')));
+        var message = body.appendChild(el('p', 'warn'));
+        message.hidden = true;
+        function complain(t) { message.textContent = t; message.hidden = false; message.scrollIntoView({ block: 'nearest' }); }
+        var reading = Promise.resolve();
+        file.addEventListener('change', function () {
+          var old = picture.querySelector('img');
+          if (old) old.remove();
+          image = '';
+          message.hidden = true;
+          if (!file.files[0]) return;
+          reading = smallImage(file.files[0]).then(function (data) {
+            image = data;
+            picture.appendChild(el('img')).src = data;
+          }, function (e) { file.value = ''; complain(e.message); });
+        });
+        var send = body.appendChild(button('action', 'Kirim', function () {
+          if (!text.value.trim()) { text.focus(); return complain('Tulis dulu usulannya.'); }
+          send.disabled = true;
+          reading.then(function () {
+            return KDStore.saveReport(Object.assign({ id: KDStore.newId(), dibuat: KDFiles.localTime(new Date()), jenis: kind.value, usulan: text.value.trim(), nama: by.value.trim(), gambar: image }, state));
+          }).then(function () {
+            reportDraft = { text: '', kind: '' };
+            closeDialog($('reportDialog'));
+            notify('Mengirim usulan…');
+            return sendReports().then(function (r) { return r.left ? sendReports() : r; }); // usulan ini mungkin belum terbawa kiriman yang sedang berjalan
+          }).then(function (r) {
+            if (!r.left) notify('Usulan terkirim. Terima kasih.', 'ok');
+            else notify(r.error ? 'Usulan disimpan, belum diterima: ' + r.error : 'Usulan disimpan, dan dikirim sendiri saat aplikasi dibuka dengan sinyal.', 'warn');
+          }).catch(function (e) {
+            send.disabled = false;
+            complain('Usulan GAGAL disimpan: ' + saveError(e) + '.');
+          });
+        }));
+        KDStore.reports().then(function (list) {
+          if (list.length) body.insertBefore(el('p', 'empty', list.length + ' usulan sebelumnya masih menunggu dikirim.'), body.firstChild);
+        });
+        openDialog($('reportDialog'));
+      }
+      function useTestMode() {
+        if (!settings.uji) return;
+        $('wrap').classList.add('testing');
+        $('reportSpot').hidden = false;
+        $('reportBtn').addEventListener('click', openReport);
+        $('closeReportBtn').addEventListener('click', function () { closeDialog($('reportDialog')); });
+        window.addEventListener('online', sendReports);
+        sendReports();
+      }
+
       var params = new URLSearchParams(location.search);
       KDStore.open().then(function () {
         // minta browser tidak menghapus data saat ruang ponsel menipis
@@ -3645,6 +3820,7 @@
         return KDStore.settings();
       }).then(function (saved) {
         settings = saved;
+        useTestMode();
         return fetchYaml('./methods/index.yaml');
       }).then(addOwnMethods).then(function (index) {
         if (params.get('metode')) return showMethods(index);
@@ -3670,8 +3846,9 @@
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       // satu catatan satu baris: dibaca juga oleh jendela pembaruan di versi yang masih terpasang (loadNotes)
       var CHANGELOG = {
-        version: 'v3.65',
+        version: 'v3.66',
         notes: [
+          'Khusus penguji: Mode uji di Setelan memunculkan tombol Usul di setiap layar, untuk mengirim usul perbaikan beserta gambar, isian, dan hasil di layar itu ke pengelola. Tanpa sinyal, usulan disimpan dan dikirim kemudian. Pengguna biasa tidak melihat tombolnya',
           'Jendela pembaruan menampilkan perubahan di versi yang baru, bukan versi yang sudah terpasang',
           'Current meter dan pelampung: muka air acuan saat mulai pindah ke atas, karena dibaca paling awal. Jam mulai terisi sendiri saat isian pertama dan bisa diubah, dan cuaca bisa dipilih di bawah. Keduanya ikut di riwayat, Excel, CSV, dan cadangan',
           'Pelampung: tabel koefisien k dari USBR bisa dibuka di bawah isian k. Baris yang sesuai kedalaman penampang ditandai dan nilainya bisa langsung dipakai. Ada peringatan bila k berbeda lebih dari 10% dari tabel itu, dan bila penampangnya baru satu',

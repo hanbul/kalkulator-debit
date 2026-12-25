@@ -19,7 +19,7 @@
 //   survey = daftar titik ukur metode kecepatan–luas, bentuknya di files.js; in-nya kosong
 // photos:       { id, type, blob } — disiapkan untuk fase 6
 // meta:         { k, v } — 'migrated': data lama sudah dipindah; 'pins': nama bangunan yang disematkan, berurutan;
-//               'settings': setelan aplikasi { gap, by };
+//               'settings': setelan aplikasi { gap, by, uji }; 'usul:<id>': usul perbaikan yang belum terkirim;
 //               'method:<id>@<versi>': metode buatan pengguna { id, ver, text, hidden? },
 //               text = isi berkas YAML apa adanya; hidden = sudah dihapus dari pilihan, disimpan untuk catatan lama;
 //               'alat:<id>': alat ukur arus, bentuknya di files.js. Boleh diubah: catatan menyimpan salinannya sendiri;
@@ -261,16 +261,27 @@
     s.get('pins').onsuccess = function (e) { if (e.target.result) s.put({ k: 'pins', v: change(e.target.result.v) }); };
   }
 
-  // setelan aplikasi di ponsel ini: { gap: jeda waktu ukur (menit), by: nama pengamat }. Tidak ikut cadangan
+  // setelan aplikasi di ponsel ini: { gap: jeda waktu ukur (menit), by: nama pengamat, uji: tujuan usul perbaikan }. Tidak ikut cadangan
   function settings() {
     return transact(['meta'], 'readonly', function (tx, set) {
       tx.objectStore('meta').get('settings').onsuccess = function (e) {
         var v = e.target.result ? e.target.result.v : {};
-        set({ gap: v.gap || GAP, by: v.by || '' });
+        set({ gap: v.gap || GAP, by: v.by || '', uji: v.uji || '' });
       };
     });
   }
   function saveSettings(v) { return write('meta', function (s) { s.put({ k: 'settings', v: v }); }); }
+
+  // usul perbaikan (Mode uji) yang belum terkirim; tidak ikut cadangan
+  function reports() {
+    return transact(['meta'], 'readonly', function (tx, set) {
+      tx.objectStore('meta').getAll(root.IDBKeyRange.bound('usul:', 'usul:\uffff')).onsuccess = function (e) {
+        set(e.target.result.map(function (r) { return r.v; }));
+      };
+    });
+  }
+  function saveReport(v) { return write('meta', function (s) { s.put({ k: 'usul:' + v.id, v: v }); }); }
+  function removeReport(id) { return write('meta', function (s) { s.delete('usul:' + id); }); }
 
   // metode buatan pengguna, semua versi yang tersimpan
   function ownMethods() {
@@ -355,6 +366,7 @@
 
   root.KDStore = {
     settings: settings, saveSettings: saveSettings, open: open, newId: newId, fullName: fullName, building: building, locations: locations, measurements: measurements, photos: photos, count: count, last: last,
+    reports: reports, saveReport: saveReport, removeReport: removeReport,
     saveLocation: saveLocation, removeLocation: removeLocation, pins: pins, savePins: savePins,
     tools: tools, saveTool: saveTool, removeTool: removeTool, tables: tables, ownMethods: ownMethods, saveMethod: saveMethod, removeMethod: removeMethod,
     addMeasurement: addMeasurement, removeMeasurement: removeMeasurement, updateMeasurement: updateMeasurement, clearMeasurements: clearMeasurements,

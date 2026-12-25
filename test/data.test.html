@@ -124,9 +124,15 @@
       await S.removeMethod('sendiri-a');
       eq('metode sendiri: dihapus, setelan dan sematan utuh', [(await S.ownMethods()).map(r => r.id), (await S.settings()).gap], [['sendiri-a-b'], 60]);
       await S.removeMethod('sendiri-a-b');
-      eq('setelan: awal', await S.settings(), { gap: 60, by: '' });
+      eq('setelan: awal', await S.settings(), { gap: 60, by: '', uji: '' });
       await S.saveSettings({ gap: 30, by: 'Budi; "A"' });
-      eq('setelan: tersimpan', await S.settings(), { gap: 30, by: 'Budi; "A"' });
+      eq('setelan: tersimpan', await S.settings(), { gap: 30, by: 'Budi; "A"', uji: '' });
+      await S.saveReport({ id: 'u1', usulan: 'a' });
+      await S.saveReport({ id: 'u2', usulan: 'b' });
+      await S.removeReport('u1');
+      eq('usul: yang belum terkirim', await S.reports(), [{ id: 'u2', usulan: 'b' }]);
+      await S.removeReport('u2');
+      eq('usul: terkirim semua, setelan utuh', [await S.reports(), (await S.settings()).gap], [[], 30]);
       await S.saveLocation('J1', point('', '1'), null);
       await S.saveLocation('J1', point('ka', '2'), null);
       await S.saveLocation('J2', point('ka', '2'), 'J1 ka');
