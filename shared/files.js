@@ -269,18 +269,25 @@
     list = list.filter(function (p) { return p.v !== undefined; });
     return list.map(function (p, i) {
       var area = p.d * ((list[i + 1] || p).x - (list[i - 1] || p).x) / 2;
-      return { to: p, area: area, q: area * p.v };
+      return { to: p, area: area, q: area * (p.k ? p.k * (list[i + 1] || list[i - 1]).v : p.v) }; // k hanya di tepi
     });
   }
   // tepi berdinding tegak (kedalaman lebih dari 0): e.v = kecepatan di dinding, diketik; atau e.m = pangkat ISO 748:2021 rumus 3 dan 4,
-  // rata-rata dari dinding ke titik terdekat = m / (m + 1) × kecepatan titik itu (4 kasar, 10 halus), hanya di mean-section
+  // rata-rata dari dinding ke titik terdekat = m / (m + 1) × kecepatan titik itu (4 kasar, 10 halus).
+  // Di mid-section pias tepi hanya selebar setengahnya, jadi dikali lagi (1/2)^(1/m), yaitu kecepatan di batas pias menurut rumus 3
   function edgeSpeed(p, e, way) {
     p.v = 0;
     if (!e || !(p.d > 0)) return true;
     if (e.v !== undefined) return (p.v = num(e.v)) >= 0;
-    if (way !== 'mean') return true;
-    p.k = num(e.m) / (num(e.m) + 1);
-    return num(e.m) > 0;
+    var m = num(e.m);
+    p.k = m / (m + 1) * (way === 'mean' ? 1 : Math.pow(0.5, 1 / m));
+    return m > 0;
+  }
+  // names: tepi yang kedalamannya lebih dari 0 tetapi kecepatannya dianggap 0
+  function wallWarning(names) {
+    if (!names.length) return [];
+    var text = names.join(names.length > 2 ? ', ' : ' dan ');
+    return [text[0].toUpperCase() + text.slice(1) + ' berdinding tegak, tetapi kecepatannya dianggap 0: debit cenderung terlalu kecil. Pilih dinding kasar atau halus di tepi itu.'];
   }
   // luas di antara dua titik ukur (melewati titik profil) × rata-rata kecepatannya
   function meanSection(list) {
@@ -346,7 +353,8 @@
     }
     var measured = last - 1 - unused;
     if (!measured) return refuse('Isi minimal satu titik ukur dengan kecepatan.');
-    var parts = s.way === 'mean' ? meanSection(list) : midSection(list), Q = total(parts, 'q'), area = total(parts, 'area'), warnings = [];
+    var parts = s.way === 'mean' ? meanSection(list) : midSection(list), Q = total(parts, 'q'), area = total(parts, 'area');
+    var warnings = wallWarning([0, last].filter(function (i) { return list[i].d > 0 && !s.pts[i].e; }).map(function (i) { return i ? 'tepi akhir' : 'tepi awal'; }));
     function places(points) { return points.slice(0, 4).map(function (p) { return short(p.x); }).join('; ') + (points.length > 4 ? '; …' : '') + ' m'; }
     // SNI 8066:2015 pasal 7.2
     var big = parts.filter(function (p) { return p.q > Q / 5 * (1 + 1e-9); }).sort(function (a, b) { return b.q - a.q; });
@@ -463,7 +471,7 @@
   // at saat ditolak: 'len', 'k', 'sec<penampang>-<titik>', atau 'track<lintasan>', dihitung dari 0
   function runFloat(s) {
     if (!s || !s.secs || !s.secs.length) return refuse('Isi penampang: jarak dan kedalaman dari tepi ke tepi.');
-    var k = num(s.k), len = num(s.len), secs = [], width = 0, walls = [], open = false; // open: ada tepi yang kecepatannya dianggap 0
+    var k = num(s.k), len = num(s.len), secs = [], width = 0, walls = [], open = false, bare = []; // open: ada tepi yang kecepatannya dianggap 0; bare: di antaranya yang punya kedalaman
     for (var i = 0; i < s.secs.length; i++) {
       var title = 'Penampang' + (s.secs.length > 1 ? ' ' + (i + 1) : '');
       if (s.secs[i].length < 2) return refuse(title + ': isi minimal dua titik, yaitu kedua tepi air.');
@@ -471,8 +479,11 @@
       if (list.problem) return refuse(title + '. ' + list.problem, 'sec' + i + '-' + list.at);
       var edges = [0, list.length - 1].map(function (n) { return edgeSpeed(list[n], s.secs[i][n].e, 'mean'); });
       if (!edges[0] || !edges[1]) return refuse(title + ': pangkat m di dinding harus lebih dari 0.');
-      if (list[0].k) walls.push(num(s.secs[i][0].e.m)); else open = true;
-      if (list[list.length - 1].k) walls.push(num(s.secs[i][list.length - 1].e.m)); else open = true;
+      [0, list.length - 1].forEach(function (n) {
+        if (list[n].k) return walls.push(num(s.secs[i][n].e.m));
+        open = true;
+        if (list[n].d > 0) bare.push('tepi ' + (n ? 'akhir' : 'awal') + (s.secs.length > 1 ? ' penampang ' + (i + 1) : ''));
+      });
       secs.push(list);
       width = Math.max(width, list[list.length - 1].x - list[0].x);
     }
@@ -510,7 +521,7 @@
         parts[n].q += p.q / secs.length;
       });
     });
-    var warnings = [];
+    var warnings = wallWarning(bare);
     // SNI 8066:2015 pasal 8.3.2
     if (tracks.length < 3) warnings.push('SNI 8066 meminta paling sedikit 3 lintasan, baru ada ' + tracks.length + '.' + (open ? ' Debit cenderung terlalu kecil karena kecepatan di tepi dianggap 0.' : ''));
     if (single.length) warnings.push('Ukur paling sedikit dua kali: lintasan ' + single.join(', ') + '.');

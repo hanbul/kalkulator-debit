@@ -561,7 +561,7 @@
 
       const warns = s => go(s).warnings.join(' ');
       log(warns({ way: 'mid', pts: box }).includes('1/5 debit. Terbesar 38%, di sekitar 2 m'), 'peringatan bagian lebih dari 1/5');
-      const five = d => ({ way: 'mid', pts: [pt(0, d), ...[1, 2, 3, 4, 5].map(x => pt(x, d, 0.4)), pt(6, d)] });
+      const zero = { e: { v: '0' } }, five = d => ({ way: 'mid', pts: [{ ...pt(0, d), ...zero }, ...[1, 2, 3, 4, 5].map(x => pt(x, d, 0.4)), { ...pt(6, d), ...zero }] });
       eq('tepat 1/5 dan 0,75 m: tanpa peringatan', go(five(0.75)).warnings, []);
       log(warns(five(0.8)).includes('0,2d dan 0,8d: titik 1; 2; 3; 4; … m'), 'peringatan lebih dalam dari 0,75 m');
       log(one({ d2: ['0.5'], d8: ['0.3'] }).warnings.every(w => !w.includes('0,6d')), 'dua titik pada 1 m: tepat');
@@ -618,7 +618,7 @@
       // hitung tangan: lebar 4 m, dalam 1 m, k 0,8, L 20 m, t 40 detik -> v 0,4; luas 1 + 1 + 1 + 1; Q = 0,2 + 0,4 + 0,4 + 0,2
       const box = { k: '0.8', len: '20', secs: [sec([0, 1], [4, 1])], tracks: [tr(1, 40, 40), tr(2, 38, 42), tr(3, 40, 40)] };
       near('hitung tangan', go(box).Q, 1.2, 1e-12);
-      eq('tanpa peringatan', go(box).warnings, []);
+      eq('tepi berkedalaman tanpa pilihan dinding: diperingatkan', [go(box).warnings.length, go(box).warnings[0].startsWith('Tepi awal dan tepi akhir berdinding tegak')], [1, true]);
       // titik dasar di antara dua lintasan ikut dihitung; lintasan di antara titik dasar memakai kedalaman di garis lurus
       const vee = { ...box, secs: [sec([0, 0], [2, 1], [4, 0])] };
       near('penampang segitiga: luas', go(vee).area, 2, 1e-12);
@@ -634,12 +634,14 @@
       warn('dua lintasan', { ...box, tracks: box.tracks.slice(0, 2) }, 'paling sedikit 3 lintasan, baru ada 2');
       warn('satu kali', { ...box, tracks: [tr(1, 40), ...box.tracks.slice(1)] }, 'dua kali: lintasan 1.');
       warn('kurang dari 40 detik di lintasan pendek', { ...box, len: '10', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }, '3 × lebar aliran = 12 m');
-      eq('kurang dari 40 detik, lintasan 3 × lebar', go({ ...box, len: '12', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }).warnings, []);
+      eq('kurang dari 40 detik, lintasan 3 × lebar', go({ ...box, len: '12', tracks: [tr(1, 20, 20), ...box.tracks.slice(1)] }).warnings.filter(w => w.includes('40 detik')), []);
       warn('k', { ...box, k: '1' }, 'di luar rentang');
       warn('ulangan jauh berbeda', { ...box, tracks: [tr(1, 40, 40), tr(2, 45, 450), tr(3, 40, 40)] }, 'lebih dari 20% dari rata-ratanya: lintasan 2.');
       // tepi berdinding, hitung tangan: 1 × 0,8 × 0,4 (kasar) + 0,4 + 0,4 + 1 × 10/11 × 0,4 (halus)
       const walls = { ...box, secs: [[{ x: '0', d: '1', e: { m: '4' } }, { x: '4', d: '1', e: { m: '10' } }]] };
       near('dinding kasar dan halus', go(walls).Q, 0.32 + 0.8 + 4 / 11, 1e-12);
+      eq('tanpa peringatan', go(walls).warnings, []);
+      eq('dinding: tepi mana di penampang mana', go({ ...box, secs: [walls.secs[0], [walls.secs[0][0], box.secs[0][1]]] }).warnings.map(w => w.split(' berdinding')[0]), ['Tepi akhir penampang 2']);
       near('dinding di satu dari dua penampang', go({ ...box, secs: [walls.secs[0], box.secs[0]] }).Q, (0.32 + 0.8 + 4 / 11 + 1.2) / 2, 1e-12);
       eq('dinding: kedalaman tepi 0 diabaikan', go({ ...vee, secs: [vee.secs[0].map((p, i) => i === 1 ? p : { ...p, e: { m: '4' } })] }).Q, go(vee).Q);
       eq('dinding: keterangan', [go(walls).flowType.includes('dinding m = 4 dan 10 (ISO 748)'), go(box).flowType.includes('dinding'), go({ ...walls, tracks: box.tracks.slice(0, 2) }).warnings], [true, false, ['SNI 8066 meminta paling sedikit 3 lintasan, baru ada 2.']]);
@@ -683,7 +685,11 @@
       near('tepi kiri halus, kanan 0', go(box('mean', smooth)).Q, 0.165 + 0.1 * 0.5 * 10 / 11 + 0.025);
       near('tepi diketik, mean-section', go(box('mean', { v: '0.3' }, { v: '0.3' })).Q, 0.165 + 0.2 * 0.4);
       near('tepi diketik, mid-section', go(box('mid', { v: '0.3' }, { v: '0.3' })).Q, go(box('mid')).Q + 2 * 0.1 * 0.5 * 0.3);
-      near('dinding ISO tidak dipakai di mid-section', go(box('mid', smooth, smooth)).Q, go(box('mid')).Q);
+      // pias tepi 0,1 × 0,5 m²; rata-rata v = 0,5 × (x / 0,2)^(1/m) dari x = 0 sampai 0,1 dijumlah per irisan
+      const strip = m => { let sum = 0; for (let i = 0; i < 1e6; i++) sum += Math.pow((i + 0.5) / 2e6, 1 / m); return 0.5 * sum / 1e6; };
+      for (const [name, e, m] of [['halus', smooth, 10], ['kasar', rough, 4]]) log(Math.abs(go(box('mid', e, e)).Q - go(box('mid')).Q - 2 * 0.05 * strip(m)) < 1e-6, 'dinding ' + name + ' di mid-section — ' + go(box('mid', e, e)).Q);
+      near('dinding di mid-section: luas tetap', go(box('mid', smooth, rough)).area, 0.5);
+      eq('peringatan dinding', [box('mid'), box('mean', smooth), box('mid', smooth, { v: '0' }), box('mean', null, null, '0')].map(s => go(s).warnings.filter(w => w.includes('berdinding tegak')).map(w => w.split(' berdinding')[0]).join()), ['Tepi awal dan tepi akhir', 'Tepi akhir', '', '']);
       near('tepi miring tetap 0', go(box('mean', smooth, { v: '0.3' }, '0')).Q, go(box('mean', null, null, '0')).Q);
       near('luas tidak berubah', go(box('mean', smooth, rough)).area, 0.5);
       log(!go(box('mean', { v: '' })).ok && !go(box('mean', { v: '-1' })).ok && !go(box('mean', { m: '0' })).ok, 'tepi kosong, minus, atau m = 0 ditolak');

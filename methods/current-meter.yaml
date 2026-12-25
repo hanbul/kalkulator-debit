@@ -12,8 +12,10 @@ description: >
   Tepi berdinding tegak: di dekat dinding, kecepatan tidak turun lurus menuju 0.
   Menurut ISO 748, rata-rata dari dinding ke titik terdekat = m ÷ (m + 1) ×
   kecepatan titik itu: 0,80 untuk dinding kasar (m = 4) dan 0,91 untuk dinding
-  halus (m = 10). Pendekatan ini hanya dipakai di mean-section dan hanya bila
-  kedalaman di tepi lebih dari 0. Kecepatan di dinding juga bisa diketik.
+  halus (m = 10). Di mid-section bagian tepi hanya selebar setengah jarak itu,
+  tempat aliran lebih lambat, sehingga angkanya menjadi 0,67 dan 0,85. Hanya
+  dipakai bila kedalaman di tepi lebih dari 0. Kecepatan di dinding juga bisa
+  diketik.
 
 
   Mid-section (SNI 8066): setiap titik mewakili setengah jarak ke titik di kiri

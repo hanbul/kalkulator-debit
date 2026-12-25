@@ -119,9 +119,10 @@
 
     .notif {
       flex: 0 0 auto; min-height: 44px; max-height: 112px; overflow-y: auto; padding: 8px 16px;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
       border-top: 1px solid var(--line); font-size: 15px; line-height: 1.35; white-space: pre-line;
     }
+    .notif > * { margin: auto 0; } /* di tengah; pesan yang panjang mulai dari baris pertamanya */
     .notif.error { background: #fdecee; color: #8a1f2d; }
     .notif.warn { background: #fff4de; color: #6b4700; }
     .notif.ok { background: #e3f3e5; color: #1b5e20; }
@@ -1959,10 +1960,7 @@
         function newReading() { return { v: '', n: '', t: '' }; } // m/s, atau putaran dan detik
         function inM(v) { return KDFiles.convert(clean(v), ed.state.dist, 'm'); }
         // kecepatan di tepi: '0', '4', '10' (pangkat ISO 748), atau 'v' (diketik); hanya bila dindingnya tegak
-        function edgeOf(p) {
-          var e = p.edge || ed.state.edge;
-          return !(parseFloat(readNum(p.d)) > 0) || ed.state.way !== 'mean' && e !== 'v' ? '0' : e;
-        }
+        function edgeOf(p) { return parseFloat(readNum(p.d)) > 0 ? p.edge || ed.state.edge : '0'; }
         // tepi awal yang baru berisi 0 dianggap belum diisi
         function isBlank(p) { return (!p.x || p === ed.state.edges[0] && p.x === '0') && !p.d && !p.ev && Object.keys(p.v).every(function (id) { var c = p.v[id]; return !c.v && !c.n && !c.t; }); }
         // jumlah bacaan per titik: pilihan petugas, atau menurut kedalaman (SNI 8066: batas 0,75 m)
@@ -2157,7 +2155,8 @@
             wall.style.padding = '0';
             wallPick = el('select', 'field wide');
             wallPick.id = 'pt-edge';
-            [['0', 'Anggap 0']].concat(ed.state.way === 'mean' ? [['4', 'Dinding kasar: 0,80 × v titik terdekat'], ['10', 'Dinding halus: 0,91 × v titik terdekat']] : [], [['v', 'Diketik']])
+            var mean = ed.state.way === 'mean'; // angkanya: lihat edgeSpeed di shared/files.js
+            [['0', 'Anggap 0'], ['4', 'Dinding kasar: ' + (mean ? '0,80' : '0,67') + ' × v titik terdekat'], ['10', 'Dinding halus: ' + (mean ? '0,91' : '0,85') + ' × v titik terdekat'], ['v', 'Diketik']]
               .forEach(function (w) { wallPick.appendChild(el('option', '', w[1])).value = w[0]; });
             var wallLabel = wall.appendChild(el('label', ''));
             wallLabel.appendChild(el('span', 'label', 'Kecepatan di tepi'));
@@ -3474,7 +3473,7 @@
             unitLines.level.hidden = unitLines.size.hidden = !!m.survey;
             KDFiles.surveySet.forEach(function (u) { unitLines[u.id].hidden = m.survey !== 'meter'; });
             toolLine.hidden = m.survey !== 'meter';
-            if (m.survey) fields.appendChild(el('div', 'empty', 'Penampang dan kecepatan diisi setiap kali mengukur.' + (m.survey === 'meter' ? ' Tepi yang miring selalu dianggap 0. Dinding kasar (misalnya pasangan batu) dan halus (misalnya lining beton) memakai pendekatan ISO 748, hanya di mean-section. Di layar ukur, tiap tepi bisa diubah sendiri.' : '')));
+            if (m.survey) fields.appendChild(el('div', 'empty', 'Penampang dan kecepatan diisi setiap kali mengukur.' + (m.survey === 'meter' ? ' Tepi yang miring selalu dianggap 0. Dinding kasar (misalnya pasangan batu) dan halus (misalnya lining beton) memakai pendekatan ISO 748. Di layar ukur, tiap tepi bisa diubah sendiri.' : '')));
             if (m.table) {
               var two = m.table.length === 2;
               fields.appendChild(el('div', 'empty', two ? 'Tabel dua arah diisi dari berkas. Unduh Excel sebagai template: h hulu ke bawah, h hilir ke kanan, isi Q (selalu cm dan l/s). Kosongkan sel yang tidak mungkin. Q naik bila hulu naik, dan tidak boleh naik bila hilir naik.' : 'Satu baris satu titik, h dari kecil ke besar. Bisa juga diisi dari berkas: unduh Excel-nya sebagai template (isinya selalu cm dan l/s), atau tempel dua kolom di baris pertama. Jarak h paling jauh 5 cm, lebih rapat di dekat 0, karena di antara titik dipakai garis lurus.'));
@@ -3605,8 +3604,10 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.61',
+        version: 'v3.62',
         notes: [
+          'Current meter dan pelampung: ada peringatan bila tepi punya kedalaman (dinding tegak) tetapi kecepatannya dianggap 0, karena debitnya cenderung terlalu kecil. Di current meter, pilihan dinding kasar dan halus sekarang juga berlaku di mid-section; dulu pilihan itu diabaikan',
+          'Pesan yang panjang di bagian bawah layar tampil mulai dari baris pertamanya',
           'Pelampung: penampang tampil satu baris per penampang, berisi jumlah titik dan luasnya. Ketuk barisnya untuk mengisi tepi dan titik, sehingga tabel lintasan tidak tergeser ke bawah',
           'Current meter: tepi diisi dengan cara yang sama seperti pelampung, mulai dari tepi awal di titik 0 dan titik terakhir bisa ditandai "Ini tepi akhir"',
           'Pelampung: isian penampang mulai dari tepi awal di titik 0, dan titik terakhir bisa langsung ditandai "Ini tepi akhir" tanpa kembali ke daftar',
