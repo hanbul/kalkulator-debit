@@ -3668,9 +3668,11 @@
       });
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
+      // satu catatan satu baris: dibaca juga oleh jendela pembaruan di versi yang masih terpasang (loadNotes)
       var CHANGELOG = {
-        version: 'v3.64',
+        version: 'v3.65',
         notes: [
+          'Jendela pembaruan menampilkan perubahan di versi yang baru, bukan versi yang sudah terpasang',
           'Current meter dan pelampung: muka air acuan saat mulai pindah ke atas, karena dibaca paling awal. Jam mulai terisi sendiri saat isian pertama dan bisa diubah, dan cuaca bisa dipilih di bawah. Keduanya ikut di riwayat, Excel, CSV, dan cadangan',
           'Pelampung: tabel koefisien k dari USBR bisa dibuka di bawah isian k. Baris yang sesuai kedalaman penampang ditandai dan nilainya bisa langsung dipakai. Ada peringatan bila k berbeda lebih dari 10% dari tabel itu, dan bila penampangnya baru satu',
           'Current meter dan pelampung: ada peringatan bila tepi punya kedalaman (dinding tegak) tetapi kecepatannya dianggap 0, karena debitnya cenderung terlalu kecil. Di current meter, pilihan dinding kasar dan halus sekarang juga berlaku di mid-section; dulu pilihan itu diabaikan',
@@ -3742,7 +3744,19 @@
       var updateBtn = $('updateBtn');
       var updateDialog = $('updateDialog');
       var supportsUpdateDialog = typeof updateDialog.showModal === 'function';
-      $('updateNotes').innerHTML = CHANGELOG.notes.map(function (note) { return '<li>' + note + '</li>'; }).join('');
+      // versi baru sudah terunduh di cache-nya sendiri; yang ditampilkan hanya catatan yang belum ada di versi ini
+      function loadNotes() {
+        if (!window.caches) return;
+        caches.keys().then(function (keys) {
+          var fresh = keys.filter(function (k) { return k.indexOf('kalkulator-debit-') === 0 && k !== 'kalkulator-debit-' + CHANGELOG.version; }).pop();
+          return fresh && caches.open(fresh).then(function (c) { return c.match('./index.html'); }).then(function (res) { return res && res.text(); });
+        }).then(function (html) {
+          var block = (html || '').split('var CHANGELOG = {')[1] || '', line = /^ {10}'(.*)',?\r?$/gm, note;
+          block = block.split(/\n {8}\]/)[0];
+          $('updateNotes').textContent = '';
+          while ((note = line.exec(block))) if (CHANGELOG.notes.indexOf(note[1]) < 0) $('updateNotes').appendChild(el('li', '', note[1]));
+        }).catch(function () {}); // tanpa daftar pun tetap bisa diperbarui
+      }
 
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
@@ -3763,6 +3777,7 @@
       }
 
       updateBtn.addEventListener('click', function () {
+        loadNotes();
         if (supportsUpdateDialog) updateDialog.showModal(); else updateDialog.setAttribute('open', '');
       });
       $('closeUpdateBtn').addEventListener('click', function () {
