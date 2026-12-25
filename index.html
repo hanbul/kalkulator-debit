@@ -2262,7 +2262,12 @@
       function floatEditor(change, keep, tools, toolId, last) {
         var ed = { state: null }, MAX_TIMES = KDFiles.maxTimes;
         function clean(v) { var n = readNum(v); return n === null ? v : n; }
-        function filled(p) { return (isPoint(p) ? p.slice(0, 2) : p).some(Boolean); }
+        function blankSection() { return [['0', ''], ['', '']]; } // tepi awal = titik 0; bisa diganti
+        // tepi awal yang baru berisi 0 dianggap belum diisi
+        function filled(p) {
+          var rows = sectionOf(p);
+          return rows ? !!p[1] || !!p[0] && !(p === rows[0] && p[0] === '0') : p.some(Boolean);
+        }
         function wallOf(p) { return ed.isFixed(p) && p[3] && parseFloat(readNum(p[1])) > 0 ? p[3] : ''; } // hanya bila dindingnya tegak
         function wallIn(p) { return p.e ? p.e.m : ''; }
         function byX(a, b) { return (parseFloat(readNum(a[0])) - parseFloat(readNum(b[0]))) || 0; }
@@ -2283,7 +2288,7 @@
         }
         function speedOf(p) { return parseFloat(clean(ed.state.k)) * parseFloat(clean(ed.state.len)) / meanTime(p); }
 
-        ed.blank = function () { return { k: ed.state ? ed.state.k : last ? showNum(last.survey.k) : '0,85', len: '', secs: [[['', ''], ['', '']]], tracks: [] }; };
+        ed.blank = function () { return { k: ed.state ? ed.state.k : last ? showNum(last.survey.k) : '0,85', len: '', secs: [blankSection()], tracks: [] }; };
         ed.isBlank = function () { return !ed.state.len && ed.canCopy(); };
         ed.canCopy = function () { return !ed.state.secs.concat([ed.state.tracks]).some(function (rows) { return rows.some(filled); }); };
         // yang disalin: L, k, serta jarak titik penampang dan lintasan
@@ -2330,7 +2335,7 @@
         ed.near = function (p) {
           var o = group(p), last = o.length - (isPoint(p) ? 2 : 1), i = o.indexOf(p); // last: titik terakhir sebelum tepi akhir, atau lintasan terakhir
           if (i < 0) return { prev: o[last] };
-          var toEdge = i < last || i === last && isPoint(p) && !!ed.state.copied;
+          var toEdge = i < last || i === last && isPoint(p) && filled(o[last + 1]);
           return { prev: o[i - 1], next: toEdge ? o[i + 1] : null, add: i === last && !toEdge };
         };
         ed.pointNote = function (p) {
@@ -2390,13 +2395,13 @@
             box.appendChild(el('div', 'section-label', s.secs.length > 1 ? 'Penampang ' + (n + 1) : 'Penampang'));
             table(' three', ['Titik', 'Jarak (m)', 'Dalam (m)'], list, function (p, i) { return [i && i < list.length - 1 ? String(i) : wallOf(p) ? 'Dinding' : 'Tepi', p[0] || '…', p[1] || '…']; }, 'sec' + n + '-');
             var adds = box.appendChild(el('div', 'point-adds'));
-            adds.appendChild(button('action secondary', '+ Titik', function () { open(ed.add(false, rows[0])); })).id = 'add-point-' + (n + 1);
+            adds.appendChild(button('action secondary', '+ Titik', function () { open(filled(rows[0]) ? ed.add(false, rows[0]) : rows[0]); })).id = 'add-point-' + (n + 1);
             if (n) adds.appendChild(button('action danger', 'Hapus penampang ' + (n + 1), function () {
               if (rows.some(filled) && !confirm('Hapus isian penampang ' + (n + 1) + '?')) return;
               s.secs.splice(n, 1);
               change(true);
             }));
-            else if (s.secs.length < 3) adds.appendChild(button('action secondary', '+ Penampang', function () { s.secs.push([['', ''], ['', '']]); change(true); })).id = 'add-section';
+            else if (s.secs.length < 3) adds.appendChild(button('action secondary', '+ Penampang', function () { s.secs.push(blankSection()); change(true); })).id = 'add-section';
           });
           box.appendChild(el('div', 'section-label', 'Lintasan pelampung'));
           table('', ['No', 'Jarak (m)', 't (detik)', 'v (m/s)'], tracks(), function (p, i) {
@@ -2406,13 +2411,14 @@
           box.appendChild(el('div', 'point-adds')).appendChild(button('action secondary', '+ Lintasan', function () { open(ed.add()); })).id = 'add-track';
         };
 
-        ed.drawPoint = function (box, p) {
+        ed.drawPoint = function (box, p, open) {
           var title = box.appendChild(el('div', 'label')), rows = sectionOf(p), n = ed.state.secs.indexOf(rows);
           title.id = 'pt-title';
           if (rows && ed.isFixed(p)) box.appendChild(el('div', 'empty', 'Batas air di pinggir saluran. Kedalaman 0 bila tebingnya miring; bila dindingnya tegak, isi kedalaman air di dinding itu.'));
           function mark() {
             if (wall) wall.hidden = !(parseFloat(readNum(p[1])) > 0);
             var list = group(p), i = list.indexOf(p), last = list.length - 1;
+            if (end) end.hidden = !ed.isFixed(p) && (filled(rows[rows.length - 1]) || i >= 0 && i < last - 1); // hanya di titik terjauh
             if (rows) {
               title.textContent = 'Penampang' + (ed.state.secs.length > 1 ? ' ' + (n + 1) : '') + ', ' +
                 (ed.isFixed(p) ? (i ? 'tepi akhir' : 'tepi awal') : i < 0 ? 'titik baru' : 'titik ' + i + '/' + (last - 1));
@@ -2429,8 +2435,8 @@
             });
             return input;
           }
-          var x = bind(numberInput('pt-x', p[0]), 0), d, wall;
-          box.appendChild(row({ label: 'Jarak' }, x, 'dari tepi yang sama', 'm'));
+          var x = bind(numberInput('pt-x', p[0]), 0), d, wall, end;
+          box.appendChild(row({ label: 'Jarak' }, x, !rows ? 'dari titik 0 penampang' : n ? 'dari titik 0, di sisi yang sama dengan penampang 1' : p === rows[0] ? 'titik 0 = tepi awal' : 'dari titik 0', 'm'));
           if (rows) {
             d = bind(numberInput('pt-d', p[1]), 1);
             box.appendChild(row({ label: 'Kedalaman (d)' }, d, p[2] ? 'sebelumnya ' + p[2] + ' m' : '', 'm'));
@@ -2443,6 +2449,22 @@
                 .forEach(function (w) { pick.appendChild(el('option', '', w[1])).value = w[0]; });
               pick.value = p[3] || '';
               pick.addEventListener('change', function () { p[3] = pick.value; change(); });
+            }
+            if (p !== rows[0]) { // titik terjauh bisa langsung dijadikan tepi akhir, dan sebaliknya
+              end = box.appendChild(el('label', 'check-row'));
+              var tick = end.appendChild(el('input'));
+              tick.type = 'checkbox';
+              tick.id = 'pt-end';
+              tick.checked = ed.isFixed(p);
+              end.appendChild(el('span', '', 'Ini tepi akhir'));
+              tick.addEventListener('change', function () {
+                if (tick.checked) {
+                  rows.splice(rows.indexOf(p), 1);
+                  rows[rows.length - 1] = p;
+                } else rows.push(['', '']);
+                change();
+                open(p);
+              });
             }
           } else {
             box.appendChild(el('div', 'section-label', 'Waktu tempuh'));
@@ -2477,7 +2499,7 @@
             var all = Array.prototype.slice.call(box.querySelectorAll('.field')), next = all[all.indexOf(e.target) + 1];
             if (next) next.focus(); else e.target.blur();
           });
-          if (!p[0]) x.focus(); else if (d && p[2] && !p[1]) d.focus();
+          if (!p[0]) x.focus(); else if (d && !p[1]) d.focus();
         };
         return ed;
       }
@@ -2696,7 +2718,7 @@
           form.textContent = '';
           form.appendChild(box);
           form.scrollTop = 0;
-          ed.drawPoint(box, p);
+          ed.drawPoint(box, p, openPoint);
           if (!ed.isFixed(p)) box.appendChild(button('action danger', 'Hapus ' + ed.what(p) + ' ini', function () {
             ed.remove(p);
             saveDraft();
@@ -3529,8 +3551,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.58',
+        version: 'v3.59',
         notes: [
+          'Pelampung: isian penampang mulai dari tepi awal di titik 0, dan titik terakhir bisa langsung ditandai "Ini tepi akhir" tanpa kembali ke daftar',
           'Pelampung: skema penampang dengan debit dan persen tiap pias, dan lintasan bisa ditambah langsung dari sana. Kecepatan di tepi yang berdinding tegak bisa memakai pendekatan ISO 748 (dinding kasar atau halus); bila tidak dipilih tetap dianggap 0',
           'Pelampung: koefisien k terakhir di lokasi itu dipakai lagi, dan nilai k dari USBR menurut kedalaman terlihat sebagai petunjuk. Salin titik ukur sekarang juga membawa L, k, dan jarak lintasan. Ada peringatan bila waktu ulangan jauh berbeda',
           'Pelampung: penampang dan lintasan masing-masing jadi tabel. Ketuk satu baris untuk mengisinya, lalu lanjut dengan tombol Berikutnya. Waktu tempuh bisa sampai 10 ulangan per lintasan, titik yang terlewat boleh ditambah belakangan karena diurutkan menurut jarak, dan isian yang salah ditandai merah',
