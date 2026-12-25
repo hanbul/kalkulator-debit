@@ -1925,6 +1925,17 @@
         });
       }
 
+      // centang "Ini tepi akhir" di layar titik, dipakai current meter dan pelampung
+      function endTick(box, on, pick) {
+        var line = box.appendChild(el('label', 'check-row')), tick = line.appendChild(el('input'));
+        tick.type = 'checkbox';
+        tick.id = 'pt-end';
+        tick.checked = on;
+        line.appendChild(el('span', '', 'Ini tepi akhir'));
+        tick.addEventListener('change', function () { pick(tick.checked); });
+        return line;
+      }
+
       // ----- isian current meter: daftar titik, satu titik per layar
       // Setiap editor punya: state (isian apa adanya, bisa disimpan sebagai draf), blank(), load(survey), survey(),
       // drawList(box, open), dan drawPoint(box, item). change() dipanggil setiap isian berubah.
@@ -1951,7 +1962,8 @@
           var e = p.edge || ed.state.edge;
           return !(parseFloat(readNum(p.d)) > 0) || ed.state.way !== 'mean' && e !== 'v' ? '0' : e;
         }
-        function isBlank(p) { return !p.x && !p.d && !p.ev && Object.keys(p.v).every(function (id) { var c = p.v[id]; return !c.v && !c.n && !c.t; }); }
+        // tepi awal yang baru berisi 0 dianggap belum diisi
+        function isBlank(p) { return (!p.x || p === ed.state.edges[0] && p.x === '0') && !p.d && !p.ev && Object.keys(p.v).every(function (id) { var c = p.v[id]; return !c.v && !c.n && !c.t; }); }
         // jumlah bacaan per titik: pilihan petugas, atau menurut kedalaman (SNI 8066: batas 0,75 m)
         function howOf(p) { return p.how || (parseFloat(inM(p.d)) > 0.75 ? '2' : '1'); }
         function byX(a, b) { return (parseFloat(readNum(a.x)) - parseFloat(readNum(b.x))) || 0; }
@@ -1971,7 +1983,7 @@
         };
         function isEdge(p) { return ed.state.edges.indexOf(p) >= 0; }
 
-        ed.blank = function () { var s = ed.state || { way: 'mid', edge: '0', dist: 'm' }; return { way: s.way, edge: s.edge, dist: s.dist, edges: [newPoint(), newPoint()], pts: [], tool: toolAt(toolId) }; };
+        ed.blank = function () { var s = ed.state || { way: 'mid', edge: '0', dist: 'm' }; return { way: s.way, edge: s.edge, dist: s.dist, edges: [Object.assign(newPoint(), { x: '0' }), newPoint()], pts: [], tool: toolAt(toolId) }; }; // tepi awal = titik 0; bisa diganti
         ed.isBlank = function () { return ed.state.pts.concat(ed.state.edges).every(isBlank); };
         // set: pengaturan lokasi atau hitung cepat; jarak dan kedalaman yang sudah diketik ikut dikonversi
         ed.apply = function (set) {
@@ -2000,8 +2012,8 @@
           ed.state.pts = pts;
         };
         ed.load = function (s) {
-          var pts = s.pts.map(function (p) {
-            var o = newPoint(!p.v), ids = Object.keys(p.v || {});
+          var pts = s.pts.map(function (p, i) {
+            var o = newPoint(!p.v && i > 0 && i < s.pts.length - 1), ids = Object.keys(p.v || {});
             o.x = showNum(p.x);
             o.d = showNum(p.d);
             if (p.e) {
@@ -2098,8 +2110,9 @@
           });
           if (others.length) box.appendChild(el('div', 'empty', '* Alat lain: ' + others.map(function (g) { return (g.tool.name || 'Tanpa nama') + ' di titik ' + g.at.join(', '); }).join('; ') + '.')).id = 'other-tools';
           var adds = box.appendChild(el('div', 'point-adds'));
-          adds.appendChild(button('action secondary', '+ Titik ukur', function () { open(ed.add()); }));
-          if (ed.state.way === 'mean') adds.appendChild(button('action secondary', '+ Titik profil', function () { open(ed.add(true)); }));
+          var start = ed.state.edges[0]; // tepi awal diisi lebih dulu
+          adds.appendChild(button('action secondary', '+ Titik ukur', function () { open(isBlank(start) ? start : ed.add()); })).id = 'add-point';
+          if (ed.state.way === 'mean') adds.appendChild(button('action secondary', '+ Titik profil', function () { open(isBlank(start) ? start : ed.add(true)); })).id = 'add-profile';
         };
         ed.add = function (profile, previous) {
           var p = newPoint(profile);
@@ -2116,8 +2129,7 @@
         ed.near = function (p) {
           var o = ed.order(), last = o.length - 1, i = o.indexOf(p);
           if (i < 0) return { prev: o[last - 1] };
-          // titik hasil salinan sudah lengkap: setelah titik terakhir lanjut ke tepi akhir
-          var toEdge = i < last - 1 || i === last - 1 && !!ed.state.copied;
+          var toEdge = i < last - 1 || i === last - 1 && !isBlank(o[last]);
           return { prev: o[i - 1], next: toEdge ? o[i + 1] : null, add: i === last - 1 && !toEdge };
         };
         function pointTitle(p) {
@@ -2129,14 +2141,14 @@
           return 'Titik ukur ' + (list.indexOf(p) + 1) + '/' + list.length;
         }
 
-        ed.drawPoint = function (box, p) {
-          var edge = isEdge(p), measured = !edge && !p.profile;
+        ed.drawPoint = function (box, p, open) {
+          var edge = isEdge(p), start = ed.state.edges[0], end = null, measured = !edge && !p.profile;
           var title = box.appendChild(el('div', 'label'));
           title.id = 'pt-title';
           if (edge) box.appendChild(el('div', 'empty', 'Batas air di pinggir saluran. Kedalaman 0 bila tebingnya miring; bila dindingnya tegak, isi kedalaman air di dinding itu.'));
           if (p.profile) box.appendChild(el('div', 'empty', 'Hanya bentuk dasar saluran, tanpa kecepatan. Dipakai untuk luas di mean-section.'));
           var x = numberInput('pt-x', p.x), d = numberInput('pt-d', p.d), all = [x, d];
-          box.appendChild(row({ label: 'Jarak' }, x, 'dari tepi yang sama', ed.state.dist));
+          box.appendChild(row({ label: 'Jarak' }, x, p === start ? 'titik 0 = tepi awal' : 'dari titik 0', ed.state.dist));
           box.appendChild(row({ label: 'Kedalaman (d)' }, d, p.was === undefined ? '' : 'sebelumnya ' + showNum(KDFiles.convert(p.was, 'm', ed.state.dist)) + ' ' + ed.state.dist, ed.state.dist));
           var wall = null, wallPick, wallSpeed;
           if (edge) { // hanya terlihat bila kedalamannya lebih dari 0
@@ -2155,6 +2167,13 @@
             bind(wallInput, p, 'ev');
             all.push(wallInput);
           }
+          if (p !== start) end = endTick(box, edge, function (on) {
+            ed.remove(p);
+            ed.state.edges = [start, on ? p : newPoint()];
+            if (!on) ed.state.pts.push(p);
+            change();
+            open(p);
+          });
           function bind(input, target, key, after) {
             input.addEventListener('input', function () {
               target[key] = input.value.trim();
@@ -2166,6 +2185,8 @@
           var how, speeds, hints = {};
           function mark() {
             title.textContent = pointTitle(p);
+            var o = ed.order(), at = o.indexOf(p);
+            if (end) end.hidden = !edge && (!isBlank(ed.state.edges[1]) || at >= 0 && at < o.length - 2); // hanya di titik terjauh
             if (wall) {
               wall.hidden = !(parseFloat(readNum(p.d)) > 0);
               wallPick.value = edgeOf(p);
@@ -2243,7 +2264,7 @@
             e.preventDefault();
             if (all[i + 1]) all[i + 1].focus(); else e.target.blur();
           });
-          if (!p.x) x.focus(); else if (p.was !== undefined && !p.d) d.focus();
+          if (!p.x) x.focus(); else if ((edge || p.was !== undefined) && !p.d) d.focus();
         };
         // keterangan untuk titik yang sedang diisi
         ed.pointNote = function (p) {
@@ -2451,14 +2472,8 @@
               pick.addEventListener('change', function () { p[3] = pick.value; change(); });
             }
             if (p !== rows[0]) { // titik terjauh bisa langsung dijadikan tepi akhir, dan sebaliknya
-              end = box.appendChild(el('label', 'check-row'));
-              var tick = end.appendChild(el('input'));
-              tick.type = 'checkbox';
-              tick.id = 'pt-end';
-              tick.checked = ed.isFixed(p);
-              end.appendChild(el('span', '', 'Ini tepi akhir'));
-              tick.addEventListener('change', function () {
-                if (tick.checked) {
+              end = endTick(box, ed.isFixed(p), function (on) {
+                if (on) {
                   rows.splice(rows.indexOf(p), 1);
                   rows[rows.length - 1] = p;
                 } else rows.push(['', '']);
@@ -3551,8 +3566,9 @@
 
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       var CHANGELOG = {
-        version: 'v3.59',
+        version: 'v3.60',
         notes: [
+          'Current meter: tepi diisi dengan cara yang sama seperti pelampung, mulai dari tepi awal di titik 0 dan titik terakhir bisa ditandai "Ini tepi akhir"',
           'Pelampung: isian penampang mulai dari tepi awal di titik 0, dan titik terakhir bisa langsung ditandai "Ini tepi akhir" tanpa kembali ke daftar',
           'Pelampung: skema penampang dengan debit dan persen tiap pias, dan lintasan bisa ditambah langsung dari sana. Kecepatan di tepi yang berdinding tegak bisa memakai pendekatan ISO 748 (dinding kasar atau halus); bila tidak dipilih tetap dianggap 0',
           'Pelampung: koefisien k terakhir di lokasi itu dipakai lagi, dan nilai k dari USBR menurut kedalaman terlihat sebagai petunjuk. Salin titik ukur sekarang juga membawa L, k, dan jarak lintasan. Ada peringatan bila waktu ulangan jauh berbeda',
