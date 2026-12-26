@@ -384,7 +384,7 @@
     async function testGuide(methods) {
       const page = new DOMParser().parseFromString(await fetch('../panduan.html', { cache: 'no-store' }).then(r => r.text()), 'text/html');
       const list = [...page.querySelectorAll('[data-contoh]')];
-      eq('panduan: jumlah contoh', list.length, 5);
+      eq('panduan: jumlah contoh', list.length, 6);
       list.forEach((t, i) => {
         const c = JSON.parse(t.dataset.contoh), r = F.run(methods[c.m], c.in, c.table), written = t.querySelector('[data-q]').textContent;
         eq('panduan: contoh ' + (i + 1) + ' (' + c.m + ')', [r.ok, r.warnings.length, String(Math.round(r.litersPerSecond * 100) / 100).replace('.', ',')], [true, 0, written]);

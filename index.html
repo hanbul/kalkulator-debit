@@ -606,7 +606,7 @@
         return a;
       }
       // metode yang sudah punya bagian di panduan.html
-      var GUIDE = { 'pintu-sorong': 'pintu-sorong', 'ambang-lebar': 'ambang-lebar', 'tabel-hq': 'tabel', 'tabel-h1-h2': 'tabel' };
+      var GUIDE = { 'pintu-sorong': 'pintu-sorong', 'ambang-lebar': 'ambang-lebar', 'debit-umum': 'debit-umum', 'tabel-hq': 'tabel', 'tabel-h1-h2': 'tabel' };
 
       // ----- tiga tab utama
       function useTabs(current) {
@@ -3857,8 +3857,9 @@
       // ----- PWA: install, service worker, alur update (dari debit-pintu-sorong.html)
       // satu catatan satu baris: dibaca juga oleh jendela pembaruan di versi yang masih terpasang (loadNotes)
       var CHANGELOG = {
-        version: 'v3.67',
+        version: 'v3.68',
         notes: [
+          'Cara mengisi: ada bagian Debit Umum, termasuk cara menyesuaikan satuan koefisien C',
           'Cara mengisi: panduan dengan gambar dan contoh angka untuk pintu sorong, ambang lebar, dan tabel debit, di menu ⋮ beranda dan layar ukur. Bisa dibuka tanpa sinyal dan dicetak',
           'Khusus penguji: Mode uji di Setelan memunculkan tombol Usul di setiap layar, untuk mengirim usul perbaikan beserta gambar, isian, dan hasil di layar itu ke pengelola. Tanpa sinyal, usulan disimpan dan dikirim kemudian. Pengguna biasa tidak melihat tombolnya',
           'Jendela pembaruan menampilkan perubahan di versi yang baru, bukan versi yang sudah terpasang',

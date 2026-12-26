@@ -73,6 +73,7 @@
       <a href="#peilschaal">Peilschaal: titik nol dan kemiringan</a>
       <a href="#pintu-sorong">Pintu sorong</a>
       <a href="#ambang-lebar">Ambang lebar</a>
+      <a href="#debit-umum">Debit Umum</a>
       <a href="#tabel">Tabel debit</a>
     </nav>
 
@@ -206,6 +207,48 @@
         <li>L dan b tertukar. L searah aliran, b melintang.</li>
         <li>Air terlalu tipis. Di bawah 6 cm hasilnya kurang teliti dan muncul peringatan.</li>
         <li>Hilir terlalu tinggi. Untuk aliran tenggelam, rumus ini hanya berlaku bila L antara 2,8 dan 3,2 kali p.</li>
+      </ul>
+    </section>
+
+    <section id="debit-umum">
+      <h2>Debit Umum</h2>
+      <p>Dipakai bila bangunan sudah punya rumus sendiri berbentuk Q = C × h<sup>a</sup>, misalnya dari kalibrasi. Bila tidak ada rumusnya, jangan menebak C dan a: pakai metode lain.</p>
+      <svg class="sketch" viewBox="0 0 340 200" role="img" aria-label="Potongan samping ambang dengan peilschaal di hulu: h1 bacaan di muka air, h0 bacaan setinggi puncak ambang, h selisihnya.">
+        <path class="water" d="M10 50H165C190 52 192 80 202 100C214 126 220 138 240 140H330V170H10z"></path>
+        <path class="surface" d="M10 50H165C190 52 192 80 202 100C214 126 220 138 240 140H330"></path>
+        <rect class="solid" x="184" y="100" width="14" height="70"></rect><rect class="solid" x="10" y="170" width="320" height="10"></rect>
+        <path class="dim" d="M44 100H330" stroke-dasharray="4 4"></path>
+        <rect class="gauge" x="30" y="28" width="14" height="92"></rect><path class="dim" d="M30 50h8M30 75h8M30 100h8"></path>
+        <path class="dim" d="M130 51V99" marker-start="url(#arrow)" marker-end="url(#arrow)"></path>
+        <text x="50" y="68">h1 = 25</text><text x="50" y="117">h0 = 5</text><text x="138" y="80">h = 20</text><text x="230" y="94">puncak ambang</text><text x="14" y="20">peilschaal</text>
+      </svg>
+      <h3>Isi di lokasi</h3>
+      <ul>
+        <li><b>Koefisien C</b> dan <b>Eksponen a</b>: dari hasil kalibrasi atau literatur untuk bangunan itu. Contoh a: 1,5 untuk ambang tajam persegi, 2,5 untuk V-notch.</li>
+        <li><b>Titik nol peilschaal (h0)</b>: angka yang terbaca saat air tepat setinggi puncak ambang. Isi 0 bila angka nolnya memang di puncak.</li>
+        <li><b>Kemiringan peilschaal</b>: isi hanya bila C dikalibrasi terhadap tinggi air tegak. Bila C dikalibrasi langsung dari bacaan peilschaal miring, isi 0.</li>
+      </ul>
+      <div class="care"><b>Periksa satuan C.</b> Aplikasi menghitung dengan h dalam meter dan Q dalam m³/s. Sesuaikan dulu bila rumus Anda berbeda:
+        <ul>
+          <li>Q dalam l/s: bagi C dengan 1000.</li>
+          <li>h dalam cm: kalikan C dengan 100<sup>a</sup>. Untuk a = 1,5 berarti dikali 1000, untuk a = 2,5 dikali 100.000.</li>
+          <li>Rumusnya memakai lebar, Q = C × b × h<sup>a</sup>: isi C × b, dengan b dalam meter.</li>
+        </ul>
+      </div>
+      <h3>Isi setiap mengukur</h3>
+      <p><b>Bacaan tinggi air</b>: angka yang terbaca di peilschaal, apa adanya. Aplikasi mengurangkan h0 sendiri.</p>
+      <h3>Contoh</h3>
+      <table data-contoh='{"m":"debit-umum","in":{"h1":"25","h0":"5","C":"2","a":"1.5"}}'>
+        <tr><td>Koefisien C</td><td>2</td></tr><tr><td>Eksponen a</td><td>1,5</td></tr>
+        <tr><td>Titik nol peilschaal (h0)</td><td>5 cm</td></tr><tr><td>Bacaan tinggi air</td><td>25 cm</td></tr>
+        <tr class="total"><td>Debit</td><td><span data-q>178,89</span> l/s</td></tr>
+      </table>
+      <p>Hitungannya: h = 25 − 5 = 20 cm = 0,2 m, lalu Q = 2 × 0,2<sup>1,5</sup> = 0,1789 m³/s.</p>
+      <h3>Kesalahan yang sering terjadi</h3>
+      <ul>
+        <li>Satuan C tidak cocok. Debitnya bisa meleset 1000 kali. Bandingkan dengan satu hasil kalibrasi yang sudah diketahui.</li>
+        <li>h0 dikurangkan sendiri sebelum diketik. Akibatnya terkurangi dua kali.</li>
+        <li>Muncul “Tinggi efektif harus lebih besar dari 0”: air tidak melewati puncak ambang, atau h0 keliru.</li>
       </ul>
     </section>
 
